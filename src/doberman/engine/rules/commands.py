@@ -3557,9 +3557,7 @@ class DestructiveCommandRule:
             if whole_line != per_segment:
                 worst = _max_result(
                     worst,
-                    self._classify_normalized(
-                        command, whole_line, bulk_threshold, root, protected
-                    ),
+                    self._classify_normalized(command, whole_line, bulk_threshold, root, protected),
                 )
         return worst
 
