@@ -9,7 +9,7 @@ The checklist for cutting a release, kept in sync with `.github/workflows/publis
 3. **Refresh the benchmark numbers.** Re-run the suites per [`BENCHMARKS.md`](BENCHMARKS.md) and update its Results tables in the release PR:
    - Synthetic (deterministic, from a cold clone): `python -m tests.benchmarks.run --suite synthetic --profile before_after`.
    - AgentDojo (operator-supplied): `pip install agentdojo` at a pinned commit, then `python -m tests.benchmarks.run --suite agentdojo --profile before_after`. Record the pinned commit and the run date. Keep the raw run out of git (`test-logs/`); transcribe only the aggregate numbers.
-   - Update the "Fixed bypasses" wall with anything disclosed and fixed since the last release.
+   - Update the "Fixed bypasses" list with anything disclosed and fixed since the last release.
 4. **Version and changelog.** `python scripts/compile_changelog.py --check` is green (CI already enforces this on `main`). Then `python scripts/compile_changelog.py --write --release vX.Y.Z --headline "<headline>"` compiles every pending `changelog.d/<PR-number>.<type>.md` fragment into a dated, grouped section and deletes them. Read it once as a stranger and tighten any bullet that needs a second read. Bump `version` in `pyproject.toml` to match (follow semver). Confirm the README roadmap and versioning reflect reality.
 5. **Docs sweep.** Every protection claim in the README resolves to a parity cell or a benchmark number. No orphan adjectives.
 
@@ -20,8 +20,10 @@ Publishing uses **PyPI Trusted Publishing (OIDC)** via `.github/workflows/publis
 1. Commit the version bump from step 4 above and merge to `main`.
 2. Optional dry run: GitHub -> Actions -> Publish -> Run workflow, on `main`, target `testpypi` (the default). This builds and uploads to **TestPyPI**. Verify:
    ```bash
-   pip install -i https://test.pypi.org/simple/ \
-       --extra-index-url https://pypi.org/simple/ doberman-core
+   python -m pip install \
+    --index-url https://test.pypi.org/simple/ \
+    --extra-index-url https://pypi.org/simple/ \
+    "doberman-core==X.Y.Z"
    ```
 3. Create a **GitHub Release** with tag `vX.Y.Z` (matching the version; the publish job refuses to upload when `pyproject.toml`'s version and the tag disagree). Publishing the release triggers the `pypi-publish` job, which uploads to PyPI and attaches a CycloneDX SBOM (Software Bill of Materials, a list of the project's dependencies; `sbom.json`) to the release as a downloadable asset. The public core must build, test, and run with zero enterprise code installed (the standalone guarantee). CI's standalone step enforces this.
    **If that run fails after the tag exists** (a trusted-publisher or workflow bug), fix `main`, then run the workflow manually with target `pypi` and `tag` set to the release tag (`gh workflow run publish.yml -f target=pypi -f tag=vX.Y.Z`). A rerun of the failed run reuses the old workflow snapshot and cannot pick up the fix; the manual run builds `main`, whose `pyproject.toml` already carries the version.
@@ -49,7 +51,7 @@ Write the GitHub release body from this template (under 150 words); the title is
 **Upgrade**
 `pip install -U doberman-core`. <One line per change that needs action, or "No action needed.">
 
-Full changelog: https://github.com/DobermanCore/Doberman-Core/blob/main/CHANGELOG.md#vXYZ--YYYY-MM-DD ·
+Full changelog: https://github.com/DobermanCore/Doberman-Core/blob/main/CHANGELOG.md ·
 Compare: https://github.com/DobermanCore/Doberman-Core/compare/vPREV...vX.Y.Z · Thanks @a, @b.
 ```
 
