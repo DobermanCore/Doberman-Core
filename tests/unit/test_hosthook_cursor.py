@@ -139,6 +139,19 @@ def test_dangerous_shell_is_denied_with_exit_2(tmp_path):
     assert "BLOCK" in doc["user_message"]
 
 
+@pytest.mark.guarantee("gitignored-delete-gate", host="cursor")
+def test_unrecoverable_gitignored_delete_requires_auth(tmp_path):
+    """AN-1 on Cursor: deleting unrecoverable gitignored data is gated."""
+    doc, code = _run(_shell(tmp_path, "rm data/app.db"))
+    assert doc["permission"] == "deny"
+    assert code == cursor.DENY_EXIT_CODE
+    assert doc["user_message"] and doc["user_message"] == doc["agent_message"]
+    assert "[AUTH]" in doc["user_message"]
+    assert "unrecoverable, gitignored" in doc["user_message"]
+    assert "data/app.db" not in doc["user_message"]
+    assert "app.db" not in doc["user_message"]
+
+
 def test_benign_shell_is_explicitly_allowed(tmp_path):
     doc, code = _run(_shell(tmp_path, "echo hi"))
     assert doc == {"permission": "allow"}  # explicit allow, never an empty document
