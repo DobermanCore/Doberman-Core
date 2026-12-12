@@ -2385,11 +2385,21 @@ def tools_approve(
 @approvals_app.command("status")
 def approvals_status(
     path: str = typer.Option(".", "--path", "-p", help="Repository root."),
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
 ) -> None:
     """Show live count and policy TTL without exposing fingerprints."""
     _require_existing_dir(path)
     seconds = load_approval_memory_seconds(path)
     live = asyncio.run(count_live_approval_memory(datetime.now(timezone.utc), repo_root=path))
+    if as_json:
+        typer.echo(
+            json.dumps(
+                {"enabled": bool(seconds), "ttl_seconds": seconds, "live_entries": live},
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        )
+        return
     state = "enabled" if seconds else "disabled"
     typer.echo(f"Approval memory: {state}; TTL: {seconds} second(s); live entries: {live}")
 
