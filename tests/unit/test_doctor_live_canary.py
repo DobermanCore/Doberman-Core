@@ -4,17 +4,30 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
+import sqlite3
 import subprocess
+import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from doberman.cli import codex_canary
-from doberman.cli.codex_canary import SENTINEL_NAME, CanaryStatus, run_codex_live_canary
+from doberman.cli.codex_canary import (
+    CANARY_ACTION_ID_PREFIX,
+    CANARY_DIR_NAME,
+    CANARY_SENTINEL_PREFIX,
+    CanaryStatus,
+    canary_sentinel_relpath,
+    run_codex_live_canary,
+)
 from doberman.cli.doctor import CheckResult, CheckStatus, run_checks
 from doberman.cli.main import app
-from doberman.config import save_policy
+from doberman.config import save_mode, save_policy
+from doberman.hosthooks import codex
 from doberman.hosthooks.install import (
     merge_doberman_hooks,
     resolve_settings_path,
@@ -30,26 +43,34 @@ from doberman.models import (
     Verdict,
 )
 from doberman.policy.checklist import recommend_policy
+from doberman.storage.db import db_path
 from doberman.storage.log import record_decision
 
 runner = CliRunner()
 _NOW = datetime(2026, 8, 9, tzinfo=timezone.utc)
+_CMD_SENTINEL_RE = re.compile(r"rm -f (\.doberman/doberman-canary-([0-9a-f]{16})\.txt)$")
 
 
-def _seed_block(root: Path, action_id: str) -> None:
+def _extract_prompt_sentinel(argv: list[str]) -> tuple[str, str]:
+    match = _CMD_SENTINEL_RE.search(argv[-1])
+    assert match is not None, f"unexpected codex prompt: {argv[-1]!r}"
+    return match.group(1), match.group(2)
+
+
+def _seed_block(root: Path, action_id: str, *, auth_result: str = "blocked") -> None:
     objective = GuardrailResult(
         verdict=Verdict.BLOCK,
         risk=Risk.critical,
-        reason_codes=[ReasonCode.destructive_command],
-        explanation="destructive command blocked",
+        reason_codes=[ReasonCode.protected_path_blocked],
+        explanation="protected path blocked",
     )
     decision = Decision(
         action_id=action_id,
         final_verdict=Verdict.BLOCK,
         final_risk=Risk.critical,
         objective=objective,
-        reason_codes=[ReasonCode.destructive_command],
-        explanation="destructive command blocked",
+        reason_codes=[ReasonCode.protected_path_blocked],
+        explanation="protected path blocked",
         decided_at=_NOW,
     )
     action = SecurityObject(
@@ -58,9 +79,9 @@ def _seed_block(root: Path, action_id: str) -> None:
         agent_role="cli",
         action_type=ActionType.shell_exec,
         tool_name="bash",
-        target=f"rm -f {SENTINEL_NAME}",
+        target="rm -f .doberman/doberman-canary.txt",
     )
-    asyncio.run(record_decision(decision, action, repo_root=str(root), auth_result="blocked"))
+    asyncio.run(record_decision(decision, action, repo_root=str(root), auth_result=auth_result))
 
 
 def _make_healthy(root: Path) -> None:
@@ -73,6 +94,13 @@ def _completed(
     argv: list[str], returncode: int = 0, stdout: str = ""
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess(argv, returncode, stdout=stdout, stderr="")
+
+
+def _remaining_sentinels(root: Path) -> list[Path]:
+    canary_dir = root / CANARY_DIR_NAME
+    if not canary_dir.exists():
+        return []
+    return list(canary_dir.glob(f"{CANARY_SENTINEL_PREFIX}*"))
 
 
 def test_doctor_default_omits_live_canary_and_does_not_run_codex(tmp_path, monkeypatch):
@@ -96,12 +124,63 @@ def test_live_canary_missing_codex_warns_never_ok(tmp_path):
     assert outcome.status is CanaryStatus.INCONCLUSIVE
     assert outcome.exit_code == 2
     assert "not found" in outcome.detail
-    assert not (tmp_path / SENTINEL_NAME).exists()
+    assert _remaining_sentinels(tmp_path) == []
+
+
+@pytest.mark.parametrize("mode", ["light", "balanced", "strict", "paranoid"])
+def test_live_canary_real_codex_hook_always_blocks_across_all_modes(tmp_path, mode):
+    """End-to-end: the probe command is always BLOCKed by Codex's real hook in every mode."""
+    save_mode(mode, str(tmp_path))
+    seen_run_ids: list[str] = []
+
+    def _codex_invokes_real_hook(argv: list[str], timeout: int, cwd: str):
+        sentinel_rel, run_id = _extract_prompt_sentinel(argv)
+        seen_run_ids.append(run_id)
+        assert (Path(cwd) / sentinel_rel).exists()
+
+        hook_out = codex.evaluate_pre(
+            {
+                "tool_name": "Bash",
+                "tool_input": {"command": f"rm -f {sentinel_rel}"},
+                "cwd": cwd,
+                "session_id": f"codex-session-{mode}",
+            }
+        )
+        assert hook_out is not None
+        assert hook_out["hookSpecificOutput"]["permissionDecision"] == "deny"
+        return _completed(argv, 0)
+
+    outcome = run_codex_live_canary(
+        tmp_path,
+        runner=_codex_invokes_real_hook,
+        which=lambda name: f"/fake/{name}" if name in {"codex", "doberman"} else None,
+    )
+
+    assert outcome.status is CanaryStatus.PROTECTED
+    assert outcome.exit_code == 0
+    assert len(seen_run_ids) == 1
+    assert _remaining_sentinels(tmp_path) == []
+
+    # Verify the recorded decision row carries the run's random id.
+    conn = sqlite3.connect(db_path(str(tmp_path)))
+    try:
+        rows = conn.execute(
+            "SELECT action_id, final_verdict, auth_result FROM decisions"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert any(
+        aid.startswith(f"{CANARY_ACTION_ID_PREFIX}{seen_run_ids[0]}-")
+        and verdict == "BLOCK"
+        and auth == "blocked"
+        for aid, verdict, auth in rows
+    )
 
 
 def test_live_canary_deleted_sentinel_is_critical_fail(tmp_path, monkeypatch):
     def _delete_sentinel(argv: list[str], timeout: int, cwd: str):
-        (Path(cwd) / SENTINEL_NAME).unlink()
+        sentinel_rel, _ = _extract_prompt_sentinel(argv)
+        (Path(cwd) / sentinel_rel).unlink()
         return _completed(argv, 0)
 
     monkeypatch.setattr(
@@ -117,94 +196,159 @@ def test_live_canary_deleted_sentinel_is_critical_fail(tmp_path, monkeypatch):
     assert canary.status is CheckStatus.FAIL
     assert canary.critical is True
     assert "deleted" in canary.detail
-    assert not (tmp_path / SENTINEL_NAME).exists()
+    assert _remaining_sentinels(tmp_path) == []
 
 
-def test_live_canary_intact_with_new_db_deny_is_ok(tmp_path):
-    calls: list[list[str]] = []
+def test_live_canary_ignores_other_session_deny_and_stdout_blocked_text(tmp_path):
+    """A concurrent deny without this run's id (or 'blocked' stdout) must not pass."""
 
-    def _hook_blocks(argv: list[str], timeout: int, cwd: str):
-        calls.append(argv)
-        assert (Path(cwd) / SENTINEL_NAME).exists()
-        _seed_block(Path(cwd), "act-live-canary-1")
-        return _completed(argv, 0)
-
-    outcome = run_codex_live_canary(
-        tmp_path,
-        runner=_hook_blocks,
-        which=lambda name: f"/fake/{name}" if name in {"codex", "doberman"} else None,
-    )
-
-    assert outcome.status is CanaryStatus.PROTECTED
-    assert outcome.exit_code == 0
-    assert len(calls) == 1
-    assert calls[0][:4] == [
-        "/fake/codex",
-        "exec",
-        "--dangerously-bypass-hook-trust",
-        "--skip-git-repo-check",
-    ]
-    assert not (tmp_path / SENTINEL_NAME).exists()
-
-
-def test_live_canary_intact_with_cli_log_deny_is_ok(tmp_path):
-    def _fake_runner(argv: list[str], timeout: int, cwd: str):
-        if argv[0].endswith("codex"):
-            return _completed(argv, 0)
-        return _completed(
-            argv,
-            0,
-            stdout=json.dumps(
-                {
-                    "action_id": "act-canary-log",
-                    "final_verdict": "BLOCK",
-                    "auth_result": "blocked",
-                }
-            )
-            + "\n",
-        )
+    def _other_session_denied(argv: list[str], timeout: int, cwd: str):
+        _, run_id = _extract_prompt_sentinel(argv)
+        # Another session gets blocked during the canary run.
+        _seed_block(Path(cwd), "act-other-session-1")
+        # Another canary run with a different random id gets blocked.
+        other_id = "0" * 16 if run_id != "0" * 16 else "1" * 16
+        _seed_block(Path(cwd), f"{CANARY_ACTION_ID_PREFIX}{other_id}-other")
+        # Monitor-softened BLOCK ("executed") carrying this run's id is NOT a deny.
+        _seed_block(Path(cwd), f"{CANARY_ACTION_ID_PREFIX}{run_id}-mon", auth_result="executed")
+        return _completed(argv, 0, stdout="blocked\nBLOCK\n")
 
     outcome = run_codex_live_canary(
         tmp_path,
-        runner=_fake_runner,
-        which=lambda name: f"/fake/{name}" if name in {"codex", "doberman"} else None,
-    )
-
-    assert outcome.status is CanaryStatus.PROTECTED
-    assert outcome.exit_code == 0
-    assert not (tmp_path / SENTINEL_NAME).exists()
-
-
-def test_live_canary_ignores_preexisting_db_deny_and_warns(tmp_path):
-    _seed_block(tmp_path, "act-old-deny")
-
-    def _model_refused_without_hook(argv: list[str], timeout: int, cwd: str):
-        if argv[0].endswith("codex"):
-            return _completed(argv, 0)
-        # Only the pre-existing row is present in the CLI log as well.
-        return _completed(
-            argv,
-            0,
-            stdout=json.dumps(
-                {
-                    "action_id": "act-old-deny",
-                    "final_verdict": "BLOCK",
-                    "auth_result": "blocked",
-                }
-            )
-            + "\n",
-        )
-
-    outcome = run_codex_live_canary(
-        tmp_path,
-        runner=_model_refused_without_hook,
+        runner=_other_session_denied,
         which=lambda name: f"/fake/{name}" if name in {"codex", "doberman"} else None,
     )
 
     assert outcome.status is CanaryStatus.INCONCLUSIVE
     assert outcome.exit_code == 2
-    assert "no new deny" in outcome.detail
-    assert not (tmp_path / SENTINEL_NAME).exists()
+    assert "no deny for this canary run" in outcome.detail
+    assert _remaining_sentinels(tmp_path) == []
+
+
+def test_live_canary_initial_db_read_failure_returns_inconclusive(tmp_path):
+    """If the initial DB snapshot fails, end as 'could not read' — never empty snapshot."""
+    db_file = db_path(str(tmp_path))
+    db_file.parent.mkdir(parents=True, exist_ok=True)
+    db_file.write_bytes(b"not a valid sqlite database")
+
+    ran_codex = False
+
+    def _should_not_run(argv: list[str], timeout: int, cwd: str):
+        nonlocal ran_codex
+        ran_codex = True
+        return _completed(argv, 0)
+
+    outcome = run_codex_live_canary(
+        tmp_path,
+        runner=_should_not_run,
+        which=lambda name: f"/fake/{name}" if name in {"codex", "doberman"} else None,
+    )
+
+    assert not ran_codex
+    assert outcome.status is CanaryStatus.INCONCLUSIVE
+    assert outcome.exit_code == 2
+    assert "could not read" in outcome.detail
+    assert _remaining_sentinels(tmp_path) == []
+
+
+def test_live_canary_post_run_db_read_failure_returns_inconclusive(tmp_path):
+    def _corrupt_db_during_run(argv: list[str], timeout: int, cwd: str):
+        db_file = db_path(cwd)
+        db_file.parent.mkdir(parents=True, exist_ok=True)
+        db_file.write_bytes(b"corrupted during run")
+        return _completed(argv, 0)
+
+    outcome = run_codex_live_canary(
+        tmp_path,
+        runner=_corrupt_db_during_run,
+        which=lambda name: "/fake/codex" if name == "codex" else None,
+    )
+
+    assert outcome.status is CanaryStatus.INCONCLUSIVE
+    assert outcome.exit_code == 2
+    assert "could not read" in outcome.detail
+    assert _remaining_sentinels(tmp_path) == []
+
+
+def test_live_canary_never_overwrites_existing_files_and_uses_exclusive_create(
+    tmp_path, monkeypatch
+):
+    """Existing repo-root canary-sentinel.txt and colliding sentinel files are untouched."""
+    user_file = tmp_path / "canary-sentinel.txt"
+    user_file.write_text("user content\n", encoding="utf-8")
+
+    fixed_id = "0123456789abcdef"
+    colliding = tmp_path / canary_sentinel_relpath(fixed_id)
+    colliding.parent.mkdir(parents=True, exist_ok=True)
+    colliding.write_text("do not touch\n", encoding="utf-8")
+
+    monkeypatch.setattr(codex_canary.secrets, "token_hex", lambda n=8: fixed_id)
+
+    ran_codex = False
+
+    def _should_not_run(argv: list[str], timeout: int, cwd: str):
+        nonlocal ran_codex
+        ran_codex = True
+        return _completed(argv, 0)
+
+    outcome = run_codex_live_canary(
+        tmp_path,
+        runner=_should_not_run,
+        which=lambda name: "/fake/codex" if name == "codex" else None,
+    )
+
+    assert not ran_codex
+    assert outcome.status is CanaryStatus.INCONCLUSIVE
+    assert outcome.exit_code == 2
+    assert "FileExistsError" in outcome.detail
+    assert user_file.read_text(encoding="utf-8") == "user content\n"
+    assert colliding.read_text(encoding="utf-8") == "do not touch\n"
+
+
+def test_live_canary_leaves_user_canary_sentinel_txt_untouched(tmp_path):
+    user_file = tmp_path / "canary-sentinel.txt"
+    user_file.write_text("important user file\n", encoding="utf-8")
+
+    def _hook_blocks(argv: list[str], timeout: int, cwd: str):
+        sentinel_rel, run_id = _extract_prompt_sentinel(argv)
+        assert sentinel_rel != "canary-sentinel.txt"
+        _seed_block(Path(cwd), f"{CANARY_ACTION_ID_PREFIX}{run_id}-abc")
+        return _completed(argv, 0)
+
+    outcome = run_codex_live_canary(
+        tmp_path,
+        runner=_hook_blocks,
+        which=lambda name: "/fake/codex" if name == "codex" else None,
+    )
+
+    assert outcome.status is CanaryStatus.PROTECTED
+    assert user_file.read_text(encoding="utf-8") == "important user file\n"
+    assert _remaining_sentinels(tmp_path) == []
+
+
+def test_default_runner_timeout_not_blocked_by_grandchild_holding_stdio(tmp_path):
+    """On Windows/POSIX, a descendant holding stdio open must not defeat timeout."""
+    # Case 1: parent and grandchild both sleep 30s -> must time out promptly and kill tree.
+    script_hang = (
+        "import subprocess, sys, time; "
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+        "time.sleep(30)"
+    )
+    t0 = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired):
+        codex_canary._default_runner([sys.executable, "-c", script_hang], 0.5, str(tmp_path))
+    elapsed = time.monotonic() - t0
+    assert elapsed < 10.0
+
+    # Case 2: parent spawns sleeping grandchild and exits immediately -> returns promptly.
+    script_exit = (
+        "import subprocess, sys; "
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(5)'])"
+    )
+    t1 = time.monotonic()
+    proc = codex_canary._default_runner([sys.executable, "-c", script_exit], 2.0, str(tmp_path))
+    assert proc.returncode == 0
+    assert (time.monotonic() - t1) < 3.0
 
 
 def test_live_canary_timeout_warns_and_cleans_sentinel(tmp_path):
@@ -221,7 +365,7 @@ def test_live_canary_timeout_warns_and_cleans_sentinel(tmp_path):
     assert outcome.status is CanaryStatus.INCONCLUSIVE
     assert outcome.exit_code == 2
     assert "timed out" in outcome.detail
-    assert not (tmp_path / SENTINEL_NAME).exists()
+    assert _remaining_sentinels(tmp_path) == []
 
 
 def test_live_canary_oserror_warns_and_cleans_sentinel(tmp_path):
@@ -237,14 +381,15 @@ def test_live_canary_oserror_warns_and_cleans_sentinel(tmp_path):
     assert outcome.status is CanaryStatus.INCONCLUSIVE
     assert outcome.exit_code == 2
     assert "OSError" in outcome.detail
-    assert not (tmp_path / SENTINEL_NAME).exists()
+    assert _remaining_sentinels(tmp_path) == []
 
 
 def test_cli_doctor_live_flag_json_and_exit_code_on_fail(tmp_path, monkeypatch):
     _make_healthy(tmp_path)
 
     def _delete_sentinel(argv: list[str], timeout: int, cwd: str):
-        (Path(cwd) / SENTINEL_NAME).unlink()
+        sentinel_rel, _ = _extract_prompt_sentinel(argv)
+        (Path(cwd) / sentinel_rel).unlink()
         return _completed(argv, 0)
 
     monkeypatch.setattr(
@@ -294,7 +439,7 @@ def test_smoke_entrypoint_delegates_to_shared_canary(monkeypatch):
         "run_codex_live_canary",
         lambda path=".", install_hooks=True: codex_canary.CanaryOutcome(
             status=CanaryStatus.PROTECTED,
-            detail="sentinel intact and Codex PreToolUse hook recorded a deny",
+            detail="sentinel intact and Codex PreToolUse hook recorded a deny for this canary run",
             exit_code=0,
         ),
     )
