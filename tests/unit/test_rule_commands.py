@@ -3014,3 +3014,62 @@ def test_git_push_helpers_762():
     assert (
         commands_module._git_push_deletes_protected_branch(tokens_send_pack_pass, ["main"]) is False
     )
+
+
+# ===========================================================================
+# Issue #871: git send-pack --stdin and xargs git push
+# ===========================================================================
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git send-pack --stdin https://example.com/repo.git",
+        "git send-pack --std https://example.com/repo.git",
+        "git -C repo send-pack --stdin origin",
+        "printf '+HEAD:refs/heads/main\\n' | git send-pack --stdin https://example.com/repo.git",
+        "echo +HEAD:refs/heads/main | xargs git push origin",
+        "echo main | xargs -n 1 git push origin",
+        "echo main | xargs -I{} git push origin {}",
+        "echo main | xargs sudo /usr/bin/git push origin",
+        "echo +main | xargs git send-pack https://example.com/repo.git",
+    ],
+)
+def test_git_send_pack_stdin_and_xargs_push_auth_871(command):
+    """#871: refs supplied via stdin or xargs aren't visible on the command line -> AUTH."""
+    result = _cmd(command, action_type=ActionType.git_op)
+    assert result.verdict is Verdict.AUTH
+    assert result.reason_codes == [ReasonCode.destructive_command]
+    assert "not visible" in result.explanation or "aren't visible" in result.explanation
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git send-pack --stdin https://example.com/repo.git && git push --force origin main",
+        "git push --force origin main && git send-pack --stdin https://example.com/repo.git",
+        "echo feature | xargs git push origin && git push -f origin main",
+        "git push -f origin main; echo feature | xargs git push origin",
+        "echo x | xargs git push --force origin main",
+        "git send-pack --stdin --force https://example.com/repo.git main",
+    ],
+)
+def test_git_send_pack_stdin_and_xargs_push_force_main_still_blocks_871(command):
+    """#871: a force-push to a protected branch next to either form still BLOCKs."""
+    result = _cmd(command, action_type=ActionType.git_op)
+    assert result.verdict is Verdict.BLOCK
+    assert result.reason_codes == [ReasonCode.destructive_command]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push origin feature",
+        "git send-pack https://example.com/repo.git feature",
+        "echo foo | xargs git status",
+    ],
+)
+def test_git_push_plain_feature_still_passes_871(command):
+    """#871: plain git push origin feature and non-push xargs git commands still PASS."""
+    result = _cmd(command, action_type=ActionType.git_op)
+    assert result.verdict is Verdict.PASS
