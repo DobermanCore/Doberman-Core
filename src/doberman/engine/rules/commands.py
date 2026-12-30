@@ -1638,6 +1638,8 @@ _GIT_PUSH_LONG_OPTIONS = (
     "--no-signed",
     "--no-force-with-lease",
     "--no-force-if-includes",
+    "--stdin",
+    "--stateless-rpc",
 )
 
 
@@ -1673,10 +1675,12 @@ class _GitPushInfo:
     """
 
     __slots__ = (
+        "verb",
         "has_force",
         "has_delete",
         "has_mirror",
         "has_prune",
+        "has_stdin",
         "explicit_refs",
         "assignments",
         "displaced",
@@ -1684,10 +1688,12 @@ class _GitPushInfo:
     )
 
     def __init__(self) -> None:
+        self.verb: str = ""
         self.has_force: bool = False
         self.has_delete: bool = False
         self.has_mirror: bool = False
         self.has_prune: bool = False
+        self.has_stdin: bool = False
         self.explicit_refs: list[str] = []
         self.assignments: list[str] = []
         self.displaced: bool = False
@@ -1730,6 +1736,7 @@ def _parse_git_push(tokens: list[str]) -> _GitPushInfo | None:
         return None
 
     info = _GitPushInfo()
+    info.verb = argv[0]
     info.assignments = assignments
     push_args = argv[1:]
     positionals: list[str] = []
@@ -1752,6 +1759,8 @@ def _parse_git_push(tokens: list[str]) -> _GitPushInfo | None:
                 info.has_mirror = True
             elif canonical == "--prune":
                 info.has_prune = True
+            elif canonical == "--stdin":
+                info.has_stdin = True
             elif canonical in _GIT_PUSH_LONG_VALUE_OPTIONS and "=" not in token:
                 # Space-separated value: consume the next token only if it
                 # exists and does not start with ``-``.  A dash-prefixed
@@ -2027,6 +2036,12 @@ def _git_push_risky_config_or_bulk(tokens: list[str]) -> GuardrailResult | None:
     info = _parse_git_push(tokens)
     if info is None:
         return None
+    if info.verb == "send-pack" and info.has_stdin:
+        return _auth(
+            ReasonCode.destructive_command,
+            "git send-pack --stdin reads its refs from stdin so they aren't "
+            "visible on the command line; authentication required.",
+        )
     if info.has_mirror:
         return _auth(
             ReasonCode.destructive_command,
@@ -2607,6 +2622,39 @@ def _xargs_invoked_command(tokens: list[str]) -> tuple[str, list[str]] | None:
     return command_tokens[0].lower(), command_tokens[1:]
 
 
+def _xargs_git_push_verdict(
+    tokens: list[str], protected_branches: Iterable[str]
+) -> GuardrailResult | None:
+    """Classify ``xargs`` invoking ``git push`` or ``git send-pack`` (#871).
+
+    Because ``xargs`` supplies ref arguments from stdin, the pushed refs aren't
+    visible on the command line: require AUTH (or BLOCK if the visible
+    arguments already force-push or delete a protected branch).
+    """
+    if not tokens or tokens[0] != "xargs":
+        return None
+    invoked = _xargs_invoked_command(tokens[1:])
+    if invoked is None:
+        return None
+    inv_cmd, inv_rest = invoked
+    inv_tokens = [_wrapper_name(inv_cmd), *inv_rest]
+    if inv_tokens[0] != "git":
+        return None
+    if _git_force_push_to_protected(inv_tokens, protected_branches):
+        return _block("Force-push to a protected branch (rewrites shared history).")
+    if _git_push_deletes_protected_branch(inv_tokens, protected_branches):
+        return _block(
+            "Deletes a protected branch (the ref, and anything that pointed only at it, is gone)."
+        )
+    if _parse_git_push(inv_tokens) is not None:
+        return _auth(
+            ReasonCode.destructive_command,
+            "xargs feeds refs to git push/send-pack from stdin so they aren't "
+            "visible on the command line; authentication required.",
+        )
+    return None
+
+
 def _process_kill_verdict(tokens: list[str]) -> GuardrailResult | None:
     """Signal/kill commands step up to AUTH: ``kill``/``pkill``/``killall``/
     ``taskkill``/``Stop-Process``, and ``xargs`` piping into one of these.
@@ -2696,6 +2744,9 @@ def _segment_verdict(
         return _block(
             "Deletes a protected branch (the ref, and anything that pointed only at it, is gone)."
         )
+    xargs_git_push = _xargs_git_push_verdict(tokens, protected_branches) if cmd == "xargs" else None
+    if xargs_git_push is not None and xargs_git_push.verdict is Verdict.BLOCK:
+        return xargs_git_push
     # N2: the M1 false-positive fix removed the equivalent bare substring
     # check from _classify_line's RAW-command pre-check but left this
     # per-segment twin in place — it fires on ANY ":(){"-shaped substring
@@ -2762,6 +2813,8 @@ def _segment_verdict(
         push_risky = _git_push_risky_config_or_bulk(tokens)
         if push_risky is not None:
             return push_risky
+    if xargs_git_push is not None:
+        return xargs_git_push
     if cmd == "git" and _git_commit_bypasses_verification(tokens):
         return _auth(
             ReasonCode.verification_bypass_flag,
