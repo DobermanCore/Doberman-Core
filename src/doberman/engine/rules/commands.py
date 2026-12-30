@@ -2828,6 +2828,10 @@ def _mv_rename_source(tokens: list[str], root: str = ".") -> str | None:
     positional = [t for t in operands if not t.startswith("-")]
     if len(positional) < 2:
         return None
+    # A name that is a test file as spelled still asks: resolving it against -C
+    # (`..`, `$X`, a subfolder) could only drop that prompt.
+    if is_test_file(canonicalize(positional[0], root=root).relposix):
+        return positional[0]
     return _resolve_operand_cwd(positional[0], effective_cwd, root)
 
 
@@ -3485,6 +3489,11 @@ class DestructiveCommandRule:
             return _block("Fork-bomb-style command.")
 
         pending, saw_unparseable, _ = walk_command(_normalize_windows_backslashes(command))
+        # Whole command, raw and unquoted: an earlier `export NAME=...;` sets it too,
+        # and `GIT_CONFIG_PARAM""ETERS=x` only shows its name once quotes are gone.
+        has_git_config_env = "GIT_CONFIG_" in command or any(
+            "GIT_CONFIG_" in t for segment in pending for t in segment
+        )
         processed = 0
         # Set when an interpreter payload spawns a subprocess whose command
         # line we walk (see the block below) — the generic opaque_command AUTH
@@ -3507,8 +3516,9 @@ class DestructiveCommandRule:
             if _is_environment_dump_segment(raw_segment):
                 worst = _max_result(worst, _environment_dump_auth())
                 continue
-            # Whole command, not this segment: an earlier `export NAME=...;` sets it too.
-            has_git_config_params = "GIT_CONFIG_PARAMETERS" in command
+            has_git_config_params = has_git_config_env or any(
+                "GIT_CONFIG_" in t for t in raw_segment
+            )
             consumed_value_opt: list[bool] = []
             tokens = argv_from_tokens(raw_segment, consumed_value_option=consumed_value_opt)
             if not tokens:
@@ -3598,7 +3608,7 @@ class DestructiveCommandRule:
                     worst,
                     _auth(
                         ReasonCode.destructive_command,
-                        "GIT_CONFIG_PARAMETERS can override git push configuration in ways "
+                        "A GIT_CONFIG_* variable can override git push configuration in ways "
                         "not visible on the command line; authentication required.",
                     ),
                 )

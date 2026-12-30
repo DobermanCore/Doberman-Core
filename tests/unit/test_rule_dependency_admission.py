@@ -662,6 +662,7 @@ def test_npx_dependency_admission():
     assert rule.evaluate(_action(), _ctx("npx --prefer-offline crossenv")).verdict is Verdict.BLOCK
     assert rule.evaluate(_action(), _ctx("npx --offline crossenv")).verdict is Verdict.BLOCK
     assert rule.evaluate(_action(), _ctx("npx -y crossenv")).verdict is Verdict.BLOCK
+    assert rule.evaluate(_action(), _ctx("npx --browser crossenv")).verdict is Verdict.BLOCK
     assert rule.evaluate(_action(), _ctx("npx --force crossenv")).verdict is Verdict.BLOCK
     assert rule.evaluate(_action(), _ctx("npx --color crossenv")).verdict is Verdict.BLOCK
     assert rule.evaluate(_action(), _ctx("npx --color=always crossenv")).verdict is Verdict.BLOCK
