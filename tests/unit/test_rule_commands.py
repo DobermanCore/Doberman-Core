@@ -2877,6 +2877,12 @@ def test_git_push_bypass_762_blocks(command):
         "GIT_CONFIG_PARAMETERS=\"'remote.origin.mirror=true'\" git push origin",
         "export GIT_CONFIG_PARAMETERS=\"'remote.origin.mirror=true'\"; git push origin feature",
         "export GIT_CONFIG_PARAMETERS=x && git push origin feature",
+        'env GIT_CONFIG_PARAM""ETERS=x git push origin feature',
+        "env GIT_CONFIG_PARAM''ETERS=x git push origin feature",
+        "env GIT_CONFIG_'PARAMETERS=x' git push origin feature",
+        'export GIT_CONFIG_PARAM""ETERS=x; git push origin feature',
+        "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.mirror "
+        "GIT_CONFIG_VALUE_0=true git push origin feature",
         "git send-pack --mirror https://example.com/repo.git",
     ],
 )
@@ -2908,7 +2914,7 @@ def test_git_push_indeterminate_refs_762_auths(command):
         ),
         (
             "GIT_CONFIG_PARAMETERS=\"'remote.origin.mirror=true'\" git push origin",
-            "GIT_CONFIG_PARAMETERS can override git push configuration in ways "
+            "A GIT_CONFIG_* variable can override git push configuration in ways "
             "not visible on the command line; authentication required.",
         ),
     ],
@@ -2950,6 +2956,22 @@ def test_git_push_benign_operations_762_passes(command):
     """Benign operations that must still PASS without false positives."""
     result = _cmd(command, action_type=ActionType.git_op)
     assert result.verdict is Verdict.PASS
+
+
+@pytest.mark.parametrize(
+    ("cwd", "source"),
+    [
+        ("..", "tests/test_a.py"),
+        ("/abs/else", "tests/test_a.py"),
+        ("$X", "conftest.py"),
+        ("sub", "conftest.py"),
+    ],
+)
+def test_git_mv_cwd_never_drops_the_test_file_prompt(cwd, source, tmp_path):
+    """#747: resolving against `-C` must not lose a prompt the spelled path earns."""
+    result = _cmd(f"git -C {cwd} mv {source} x.py", repo_root=str(tmp_path))
+    assert result.verdict is Verdict.AUTH
+    assert result.reason_codes == [ReasonCode.test_file_removal]
 
 
 def test_git_push_helpers_762():

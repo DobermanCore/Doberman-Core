@@ -330,7 +330,8 @@ _NPM_CONFIG_VALUE_FLAGS: frozenset[str] = frozenset(
     }
 )
 
-_NPX_VALUE_FLAGS: frozenset[str] = _NPM_CONFIG_VALUE_FLAGS | {"-p"}
+# npx reads --browser as a switch, so the next word is the package it fetches.
+_NPX_VALUE_FLAGS: frozenset[str] = (_NPM_CONFIG_VALUE_FLAGS - {"--browser"}) | {"-p"}
 _NPM_EXEC_VALUE_FLAGS: frozenset[str] = _NPM_CONFIG_VALUE_FLAGS
 
 _PIPX_RUN_VALUE_FLAGS: frozenset[str] = frozenset(
