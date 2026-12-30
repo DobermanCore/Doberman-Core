@@ -923,3 +923,23 @@ def test_pipx_run_dependency_admission():
 
     segments_bare, _, _ = walk_command("pipx run")
     assert _ecosystem_and_names(segments_bare[0]) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "npx --node-gyp request crossenv",
+        "npm exec --name request crossenv",
+        "npx --yes=crossenv request",
+        "npm exec --yes=crossenv request",
+    ],
+)
+def test_npm_runner_flag_values_cannot_hide_the_package(command):
+    rule = DependencyAdmissionRule(known_malicious={"npm": frozenset({"crossenv"})})
+    assert rule.evaluate(_action(), _ctx(command)).verdict is Verdict.BLOCK
+
+
+@pytest.mark.parametrize("command", ["npx --yes=true request", "npm exec --yes=false -- request"])
+def test_npm_runner_boolean_flag_values_are_not_packages(command):
+    segments, _, _ = walk_command(command)
+    assert _ecosystem_and_names(segments[0]) == ("npm", ["request"])

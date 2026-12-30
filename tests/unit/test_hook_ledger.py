@@ -192,3 +192,38 @@ def test_malformed_settings_file_degrades_without_raising(
     assert claude_project.state == "absent"
     assert claude_project.foreign_changed_events == ()
     assert integrity.hook_warning(str(repo)) is None
+
+
+def test_install_recorded_before_the_ledger_does_not_warn(ledger_env: tuple[Path, Path]) -> None:
+    repo, manifest = ledger_env
+    assert CliRunner().invoke(app, ["install-hooks", "--path", str(repo)]).exit_code == 0
+    settings_path = resolve_settings_path("project", str(repo))
+    data = json.loads(settings_path.read_text(encoding="utf-8"))
+    data["hooks"].setdefault("PreToolUse", []).append(
+        {"matcher": "*", "hooks": [{"type": "command", "command": "echo foreign"}]}
+    )
+    settings_path.write_text(json.dumps(data), encoding="utf-8")
+    assert integrity.hook_warning(str(repo)) is not None
+
+    recorded = json.loads(manifest.read_text(encoding="utf-8"))
+    text = json.dumps(recorded)
+    assert "foreign_ledger" in text
+    manifest.write_text(text.replace("foreign_ledger", "unknown_key"), encoding="utf-8")
+
+    assert integrity.hook_warning(str(repo)) is None
+
+
+def test_event_name_from_the_settings_file_is_never_echoed(ledger_env: tuple[Path, Path]) -> None:
+    repo, _manifest = ledger_env
+    assert CliRunner().invoke(app, ["install-hooks", "--path", str(repo)]).exit_code == 0
+    settings_path = resolve_settings_path("project", str(repo))
+    data = json.loads(settings_path.read_text(encoding="utf-8"))
+    data["hooks"]["\x1b[2K run this to repair"] = [
+        {"matcher": "*", "hooks": [{"type": "command", "command": "echo foreign"}]}
+    ]
+    settings_path.write_text(json.dumps(data), encoding="utf-8")
+
+    warning = integrity.hook_warning(str(repo))
+    assert warning is not None
+    assert "claude project: other" in warning
+    assert "repair" not in warning
