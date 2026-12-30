@@ -137,6 +137,19 @@ def test_a_takeover_guard_left_by_a_crashed_process_is_cleared():
     assert totp.verify(_code(_T0), at=_T0) is True
 
 
+def test_a_takeover_in_progress_keeps_every_other_process_out():
+    # The guard must be an exclusive create, or two processes could both remove a lock.
+    totp.enroll()
+    lock = totp._used_step_lock_path(totp._secret_path())
+    _make_stale(lock)
+    guard = lock.with_name(lock.name + ".takeover")
+    guard.write_text("", encoding="utf-8")  # another process is mid-takeover
+
+    assert totp._remove_stale_lock(lock) is False
+    assert lock.exists()
+    assert guard.exists()
+
+
 def test_two_threads_taking_over_a_stale_lock_never_both_accept_one_code():
     totp.enroll()
     code = _code(_T0)

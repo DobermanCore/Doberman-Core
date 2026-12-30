@@ -2726,6 +2726,8 @@ def test_git_push_bypass_762_blocks(command):
         "git -c remote.origin.mirror=true push origin",
         "git --config-env=remote.origin.mirror=MIRROR push origin",
         "GIT_CONFIG_PARAMETERS=\"'remote.origin.mirror=true'\" git push origin",
+        "export GIT_CONFIG_PARAMETERS=\"'remote.origin.mirror=true'\"; git push origin feature",
+        "export GIT_CONFIG_PARAMETERS=x && git push origin feature",
         "git send-pack --mirror https://example.com/repo.git",
     ],
 )
