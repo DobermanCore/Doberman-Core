@@ -51,7 +51,7 @@ Write the GitHub release body from this template (under 150 words); the title is
 **Upgrade**
 `pip install -U doberman-core`. <One line per change that needs action, or "No action needed.">
 
-Full changelog: https://github.com/DobermanCore/Doberman-Core/blob/main/CHANGELOG.md ·
+Full changelog: https://github.com/DobermanCore/Doberman-Core/blob/main/CHANGELOG.md#vXYZ--YYYY-MM-DD ·
 Compare: https://github.com/DobermanCore/Doberman-Core/compare/vPREV...vX.Y.Z · Thanks @a, @b.
 ```
 

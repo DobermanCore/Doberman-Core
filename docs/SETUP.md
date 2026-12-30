@@ -161,9 +161,10 @@ machine. Because it deletes state, it requires your enrolled possession factor (
 otherwise your password) and, being irreversible, also asks you to type the project directory name
 back to confirm (`--yes` skips that confirmation, never the factor check). With neither factor
 enrolled it fails closed and removes nothing.
-If a global Claude Code hook or Codex `user`-scope hook is still installed, `doberman uninstall` also adds the project to a device-wide exclusion list. The corresponding global hook checks this list first, making the uninstalled project a true no-op. Running `doberman install-hooks` for that project clears the exclusion and re-enables protection.`user`-scope) hook is still installed, `doberman uninstall` also adds the
-project to a device-wide exclusion list that the global hook checks first, so the project gets a
-true no-op; `doberman install-hooks` there clears it again (no gate, re-arming is a strengthen).
+If a global Claude Code hook or Codex `user`-scope hook is still installed, `doberman uninstall`
+also adds the project to a device-wide exclusion list. The global hook checks this list first, so
+the uninstalled project gets a true no-op. Running `doberman install-hooks` for that project clears
+the exclusion and re-enables protection (no gate, re-arming is a strengthen).
 
 > **Note**
 > `pip uninstall doberman-core` cannot also clean up the hook entries it wrote; pip has no hook
@@ -199,8 +200,8 @@ On Claude Code it writes this, or add it by hand:
 }
 ```
 
-Claude Code's own per-hook timeout defaults to 600s. If a hook exceeds this timeout, Claude Code fails open and allows the tool call to proceed. The `timeout` value above gives Doberman more time to return its decision before Claude Code's timeout expires. defaults to 600s and a timed-out hook fails open (the tool call
-proceeds unmediated), so the `timeout` pin above lets Doberman deny first.
+Claude Code's own per-hook timeout defaults to 600s. If a hook exceeds this timeout, Claude Code
+fails open and allows the tool call to proceed. The `timeout` pin above lets Doberman deny first.
 
 **The pre-hook.** `doberman hook pre` reads the tool call on stdin and runs Doberman's
 deterministic objective floor: path confinement, destructive-command detection, checks for
@@ -411,8 +412,9 @@ neither factor enrolled, and a denied or failed check leaves everything untouche
 
 ### Keep the agent's own scripts away from your 2FA secret
 
-By default, your 2FA secret is stored in your user profile (`~/.config/doberman/` on macOS and Linux, `%LOCALAPPDATA%\doberman\` on Windows). These paths may differ if `XDG_CONFIG_HOME` or `DOBERMAN_TOTP_FILE` is configured. in your user profile (`~/.config/doberman/` on macOS and Linux,
-`%LOCALAPPDATA%\doberman\` on Windows). Doberman blocks an agent that reads it with a command, but
+By default, your 2FA secret is a file in your user profile (`~/.config/doberman/` on macOS and
+Linux, `%LOCALAPPDATA%\doberman\` on Windows). The path differs if `XDG_CONFIG_HOME` or
+`DOBERMAN_TOTP_FILE` is set. Doberman blocks an agent that reads it with a command, but
 an agent that writes a script and runs it can read anything your account can, generate a code,
 and approve its own prompt. To stop that on Claude Code, turn on its command sandbox, close the
 way out of it, and deny reads of that folder, in `~/.claude/settings.json`:
