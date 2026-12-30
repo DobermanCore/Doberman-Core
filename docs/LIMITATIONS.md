@@ -498,7 +498,12 @@ bigger list would remove.
 Not caught here: a typosquat of an obscure package, a brand-new malicious package not yet added to
 the bundled list, a name that isn't within one edit of anything on the popular list, or an attack
 hidden in a lockfile, manifest, or postinstall script rather than in the install command's own
-arguments. All of this is defense-in-depth against the cheap, common case, a popular-package typo or
+arguments.
+
+`npx`, `npm exec`, and `pipx run` are checked too, but the option parsing is a copy of npm's table, so
+an abbreviated flag, a flag a future npm adds, or a `--package` placed after an unknown flag's value
+can hide the package name. `pnpm dlx`, `yarn dlx`, `bunx`, and `uvx` aren't checked at all. All of
+this is defense-in-depth against the cheap, common case, a popular-package typo or
 a documented known-bad name, not a guarantee against a compromised software supply chain.
 
 ## The preview of how many files a delete would affect is a one-time snapshot, and the drift check only works when both counts are exact

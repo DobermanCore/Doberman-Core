@@ -26,6 +26,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import re
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -244,12 +245,15 @@ def verify_install(
         foreign_changed: list[str] = []
         if foreign_commands_by_event is not None:
             recorded_ledger = entry.get("foreign_ledger")
+            # No baseline: the install predates the ledger, so nothing can be "changed" yet.
             if not isinstance(recorded_ledger, dict):
-                recorded_ledger = {}
+                recorded_ledger, foreign_commands_by_event = {}, {}
             for event, live_fps in _foreign_fps(foreign_commands_by_event).items():
                 if _has_new_or_changed_foreign(live_fps, recorded_ledger.get(event)):
-                    foreign_changed.append(event)
-        foreign_tuple = tuple(sorted(foreign_changed))
+                    # The event name comes from a settings file any program can write.
+                    safe = re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,39}", event)
+                    foreign_changed.append(event if safe else "other")
+        foreign_tuple = tuple(sorted(set(foreign_changed)))
         seen = None
         div = entry.get("diverged")
         if isinstance(div, dict) and isinstance(div.get("last_seen"), str):
@@ -434,8 +438,8 @@ def hook_warning(project_root: str) -> str | None:
             )
             parts.append(
                 f"{DOG} Doberman: new or changed foreign hook command detected since install "
-                f"({where_foreign}). Review your host settings and run `doberman doctor` or "
-                "`doberman install-hooks` to update the ledger."
+                f"({where_foreign}). Review your host settings, then run "
+                "`doberman install-hooks` to record the current commands."
             )
         return " ".join(parts)
     except Exception:  # noqa: BLE001 - warning-only; never reaches the hook's decision

@@ -213,20 +213,20 @@ _RUNNER_VERBS: frozenset[tuple[str, str | None]] = frozenset(
 )
 
 
-_NPM_VALUE_FLAGS: frozenset[str] = frozenset(
+_NPM_CONFIG_VALUE_FLAGS: frozenset[str] = frozenset(
     {
-        "-C",
-        "-L",
-        "-c",
-        "-m",
-        "-reg",
-        "-w",
         "--_auth",
         "--access",
+        "--allow-directory",
+        "--allow-file",
+        "--allow-git",
+        "--allow-remote",
+        "--allow-scripts",
         "--also",
         "--audit-level",
         "--auth-type",
         "--before",
+        "--browser",
         "--ca",
         "--cache",
         "--cache-max",
@@ -244,6 +244,7 @@ _NPM_VALUE_FLAGS: frozenset[str] = frozenset(
         "--editor",
         "--enjoy-by",
         "--expect-result-count",
+        "--expires",
         "--fetch-retries",
         "--fetch-retry-factor",
         "--fetch-retry-maxtimeout",
@@ -259,6 +260,7 @@ _NPM_VALUE_FLAGS: frozenset[str] = frozenset(
         "--init-author-url",
         "--init-license",
         "--init-module",
+        "--init-type",
         "--init-version",
         "--init.author.email",
         "--init.author.name",
@@ -277,13 +279,22 @@ _NPM_VALUE_FLAGS: frozenset[str] = frozenset(
         "--logs-max",
         "--maxsockets",
         "--message",
+        "--min-release-age",
+        "--min-release-age-exclude",
+        "--name",
+        "--node-gyp",
         "--node-options",
         "--noproxy",
         "--omit",
         "--only",
+        "--orgs",
+        "--orgs-permission",
         "--os",
         "--otp",
         "--pack-destination",
+        "--packages",
+        "--packages-and-scopes-permission",
+        "--password",
         "--prefix",
         "--preid",
         "--provenance-file",
@@ -294,6 +305,7 @@ _NPM_VALUE_FLAGS: frozenset[str] = frozenset(
         "--sbom-format",
         "--sbom-type",
         "--scope",
+        "--scopes",
         "--script-shell",
         "--searchexclude",
         "--searchlimit",
@@ -302,17 +314,24 @@ _NPM_VALUE_FLAGS: frozenset[str] = frozenset(
         "--shell",
         "--tag",
         "--tag-version-prefix",
+        "--token-description",
         "--umask",
         "--user-agent",
         "--userconfig",
         "--viewer",
         "--which",
         "--workspace",
+        "-C",
+        "-L",
+        "-c",
+        "-m",
+        "-reg",
+        "-w",
     }
 )
 
-_NPX_VALUE_FLAGS: frozenset[str] = _NPM_VALUE_FLAGS | {"-p"}
-_NPM_EXEC_VALUE_FLAGS: frozenset[str] = _NPM_VALUE_FLAGS
+_NPX_VALUE_FLAGS: frozenset[str] = _NPM_CONFIG_VALUE_FLAGS | {"-p"}
+_NPM_EXEC_VALUE_FLAGS: frozenset[str] = _NPM_CONFIG_VALUE_FLAGS
 
 _PIPX_RUN_VALUE_FLAGS: frozenset[str] = frozenset(
     {
@@ -335,6 +354,7 @@ def _extract_npx_names(tokens: list[str]) -> list[str]:
     (``--package``, ``-p``) and consumes runner value flags (e.g. ``--loglevel silent``).
     """
     explicit_packages: list[str] = []
+    flag_values: list[str] = []
     app: str | None = None
     i = 0
     n = len(tokens)
@@ -393,6 +413,10 @@ def _extract_npx_names(tokens: list[str]) -> list[str]:
             continue
 
         if tok.startswith("-"):
+            # npm hands the value of a boolean flag back as a package: `--yes=<pkg>`.
+            cand = _strip_version(tok.partition("=")[2]).lower()
+            if cand not in {"true", "false", "null"} and _is_installable_name(cand):
+                flag_values.append(cand)
             i += 1
             continue
 
@@ -402,10 +426,10 @@ def _extract_npx_names(tokens: list[str]) -> list[str]:
         break
 
     if explicit_packages:
-        return explicit_packages
+        return explicit_packages + flag_values
     if app:
-        return [app]
-    return []
+        return [app, *flag_values]
+    return flag_values
 
 
 def _extract_npm_exec_names(tokens: list[str]) -> list[str]:
@@ -421,6 +445,7 @@ def _extract_npm_exec_names(tokens: list[str]) -> list[str]:
     treating ``request`` as a package.
     """
     explicit_packages: list[str] = []
+    flag_values: list[str] = []
     app: str | None = None
     i = 0
     n = len(tokens)
@@ -463,6 +488,10 @@ def _extract_npm_exec_names(tokens: list[str]) -> list[str]:
             continue
 
         if tok.startswith("-"):
+            # npm hands the value of a boolean flag back as a package: `--yes=<pkg>`.
+            cand = _strip_version(tok.partition("=")[2]).lower()
+            if cand not in {"true", "false", "null"} and _is_installable_name(cand):
+                flag_values.append(cand)
             i += 1
             continue
 
@@ -473,10 +502,10 @@ def _extract_npm_exec_names(tokens: list[str]) -> list[str]:
         i += 1
 
     if explicit_packages:
-        return explicit_packages
+        return explicit_packages + flag_values
     if app:
-        return [app]
-    return []
+        return [app, *flag_values]
+    return flag_values
 
 
 def _extract_pipx_run_names(tokens: list[str]) -> list[str]:
