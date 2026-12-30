@@ -115,25 +115,15 @@ def test_filter_chip_group_hides_at_mobile_width(tmp_path):
     assert ".filter-chip-group { display: none; }" in html
 
 
-def test_filters_disclosure_collapsed_by_default_with_aria_expanded(tmp_path):
+def test_text_filter_is_visible_without_a_disclosure(tmp_path):
+    """The filter shares the verdict control's row, so nothing hides it."""
     html = _index_html(tmp_path)
-    assert (
-        '<button type="button" id="feed-filters-toggle-btn" aria-expanded="false" '
-        'aria-controls="feed-filters-panel">Filters</button>' in html
-    )
-    assert '<div id="feed-filters-panel" hidden>' in html
-    assert "function setFeedFiltersOpen(open) {" in html
-    assert "feedFiltersPanel.hidden = !open;" in html
-    assert 'feedFiltersToggleBtn.setAttribute("aria-expanded", open ? "true" : "false");' in html
-
-
-def test_filters_panel_contains_the_text_filter_and_announce_toggle(tmp_path):
-    html = _index_html(tmp_path)
-    start = html.index('<div id="feed-filters-panel" hidden>')
-    end = html.index("</div>", start)
-    block = html[start:end]
+    assert "feed-filters-toggle-btn" not in html
+    start = html.index('<div class="feed-toolbar"')
+    block = html[start : html.index('<ul id="feed"', start)]
+    assert 'id="feed-verdict-select"' in block
     assert 'id="feed-filter"' in block
-    assert 'id="feed-announce-toggle-btn"' in block
+    assert 'id="feed-session-chip"' in block
 
 
 # --------------------------------------------------------------------------
@@ -176,17 +166,16 @@ def test_dismiss_blocked_flag_set_on_block_and_cleared_on_save_cancel_select(tmp
 
 def test_expanding_appends_full_explanation_under_the_headline(tmp_path):
     html = _index_html(tmp_path)
-    assert "explanationEl.textContent = row.headline || row.explanation;" in html
-    assert 'fullEl.className = "row-explanation-full";' in html
-    assert "fullEl.textContent = row.explanation;" in html
-    assert "fullEl.hidden = true;" in html
+    assert "explanationEl.textContent = rowHeadline(row);" in html
+    assert 'makeEl("div", "row-explanation-full", row.explanation)' in html
+    assert "details.hidden = true;" in html
     # The headline element's own text is never swapped on expand/collapse.
     assert "explanationEl.textContent = expanded" not in html
 
 
 def test_row_explanation_full_css_hidden_until_expanded(tmp_path):
     html = _index_html(tmp_path)
-    assert "#feed li .row-explanation-full[hidden] { display: none; }" in html
+    assert "\n  [hidden] { display: none !important; }" in html
 
 
 # --------------------------------------------------------------------------
@@ -220,12 +209,6 @@ def test_placeholder_uses_the_muted_contrast_token(tmp_path):
     assert "::placeholder { color: var(--fg-3); opacity: 1; }" in html
 
 
-def test_feed_reason_codes_use_comma_space_separator(tmp_path):
-    html = _index_html(tmp_path)
-    assert 'appendReasonCodeSpans(detail, row.reason_codes, ", ");' in html
-    assert 'appendReasonCodeSpans(detail, row.reason_codes, ",");' not in html
-
-
 def test_shortcuts_off_dims_only_the_gated_single_key_rows(tmp_path):
     html = _index_html(tmp_path)
     assert "#shortcuts-dl.dimmed dt.gated, #shortcuts-dl.dimmed dd.gated { opacity: .55; }" in html
@@ -241,7 +224,6 @@ def test_shortcuts_off_dims_only_the_gated_single_key_rows(tmp_path):
 def test_shortcuts_panel_widens_at_desktop_so_close_shares_the_toggle_row(tmp_path):
     html = _index_html(tmp_path)
     assert "#shortcuts-panel { max-width: 27rem; }" in html
-    assert ".panel-actions { flex-wrap: nowrap; }" in html
 
 
 def test_truncation_note_names_the_dropped_row_count(tmp_path):
@@ -336,11 +318,8 @@ def test_new_feed_rows_refresh_the_count_since_the_default_is_always_filtering(t
     assert "applyFeedFilter();" in after_push
 
 
-def test_feed_count_sits_in_the_same_row_as_the_verdict_select(tmp_path):
+def test_feed_count_sits_beside_the_decisions_heading(tmp_path):
+    """The count reads as part of the heading it counts."""
     html = _index_html(tmp_path)
-    start = html.index('<div class="feed-toolbar-row1">')
-    end = html.index("</div>", start)
-    block = html[start:end]
-    assert 'id="feed-verdict-select"' in block
-    assert 'id="feed-count"' in block
-    assert 'id="feed-filters-toggle-btn"' in block
+    start = html.index('id="feed-heading"')
+    assert 'id="feed-count"' in html[start : html.index("</div>", start)]

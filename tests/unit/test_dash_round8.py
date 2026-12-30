@@ -97,23 +97,11 @@ def test_h2_uses_fs_3_not_fs_1(tmp_path):
     assert "var(--fs-1)" not in block
 
 
-def test_focal_number_is_the_only_fs_4_reference(tmp_path):
+def test_waiting_count_is_in_the_header_not_a_focal_stat(tmp_path):
+    """The count that matters is the guard state's own text."""
     html = _index_html(tmp_path)
-    assert "--fs-4: 1.25rem;" in html
-    assert html.count("var(--fs-4)") == 1
-    assert ".focal-number {" in html
-    assert "font-size: var(--fs-4)" in html
-
-
-def test_focal_number_prefers_pending_over_recent_block(tmp_path):
-    html = _index_html(tmp_path)
-    start = html.index('focalGroup.id = "stats-focal";')
-    end = html.index("statsEl.appendChild(focalGroup);", start)
-    block = html[start:end]
-    assert "if (lastPendingCountForFavicon > 0) {" in block
-    assert 'focalLabel.textContent = "pending";' in block
-    assert "s.recent_verdict_counts && s.recent_verdict_counts.BLOCK" in block
-    assert 'focalLabel.textContent = "recent BLOCK";' in block
+    assert ".focal-number" not in html
+    assert 'waitingCount + " waiting"' in html
 
 
 # --------------------------------------------------------------------------
@@ -233,15 +221,6 @@ def test_no_match_copy_is_plural_when_two_filters_active(tmp_path):
     start = html.index("if (noMatch) {")
     end = html.index("\n        }", start)
     block = html[start:end]
-    assert "var twoFiltersActive = Boolean(activeVerdict) && Boolean(activeQuery);" in block
+    assert "[activeVerdict, activeQuery, activeSession !== null].filter(Boolean).length" in block
     assert '"No decisions match these filters."' in block
     assert '"No decisions match this filter."' in block
-
-
-def test_panel_theme_toggle_present_for_390px_reachability(tmp_path):
-    html = _index_html(tmp_path)
-    # Always in the DOM inside the "?" panel - CSS hides the standalone
-    # topbar toggle at <=640px, but this one takes over regardless of width.
-    assert (
-        '<button type="button" id="panel-theme-toggle-btn">Switch to light theme</button>' in html
-    )

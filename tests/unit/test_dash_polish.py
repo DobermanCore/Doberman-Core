@@ -109,7 +109,7 @@ def test_pending_card_can_copy_only_redacted_details(tmp_path):
     assert 'copyBtn.className = "btn btn-copy";' in html
 
     start = html.index('copyBtn.addEventListener("click"')
-    end = html.index("li.appendChild(copyBtn);", start)
+    end = html.index("actions.appendChild(copyBtn);", start)
     copy_block = html[start:end]
 
     assert "await navigator.clipboard.writeText(JSON.stringify({" in copy_block
@@ -159,17 +159,16 @@ def test_feed_timestamp_renders_relative_age_not_raw_iso(tmp_path):
     assert '" UTC)";' in html
 
 
-def test_pending_list_is_not_rebuilt_when_the_queue_is_unchanged(tmp_path):
-    """The 2s poll used to rebuild every card, destroying the focused TOTP input
-    and any digits already typed. A queued approval is immutable once written, so
-    an unchanged id set must short-circuit before the list is cleared."""
+def test_pending_cards_are_patched_by_id_never_rebuilt(tmp_path):
+    """A poll (or a new arrival) must not destroy the focused TOTP input, digits
+    already typed, or an armed button. A queued approval is immutable once
+    written, so a card already on screen is always kept as it is."""
     html = _index_html(tmp_path)
-    assert "lastPendingKey" in html
-    assert 'var key = rows.map(function (row) { return row.id; }).join(",");' in html
-    # The guard must come BEFORE the clear, or it does nothing.
-    assert html.index("if (key === lastPendingKey) { return; }") < html.index(
-        'pendingList.textContent = "";'
-    )
+    start = html.index("function renderPending(rows) {")
+    block = html[start : html.index("\n      }", start)]
+    assert "if (pendingCards.has(row.id)) { return; }" in block
+    # The list is never cleared, here or anywhere else.
+    assert 'pendingList.textContent = "";' not in html
 
 
 def test_the_totp_field_is_masked(tmp_path):
@@ -188,8 +187,11 @@ def test_feed_row_renders_a_risk_badge(tmp_path):
     themselves are unchanged, just conditional."""
     html = _index_html(tmp_path)
     assert "riskBadge.className = RISK_BADGE_CLASS[row.risk]" in html
-    assert 'riskBadge.textContent = (row.risk || "-").toUpperCase();' in html
-    assert 'row.risk && row.risk !== "low"' in html
+    assert 'riskBadge.textContent = "RISK: " + (row.risk || "-").toUpperCase();' in html
+    # A feed row keeps only CRITICAL on its collapsed line; every risk is named
+    # in the expansion.
+    assert 'if (row.risk === "critical") {' in html
+    assert '"risk: " + (row.risk || "-")' in html
 
 
 def test_feed_row_renders_source_context_only_when_known(tmp_path):
@@ -198,7 +200,7 @@ def test_feed_row_renders_source_context_only_when_known(tmp_path):
     when it names something concrete."""
     html = _index_html(tmp_path)
     assert 'row.source_context && row.source_context !== "unknown"' in html
-    assert '"from:" + row.source_context' in html
+    assert '"from: " + row.source_context' in html
     # The old unconditional form (always prints "from:X", "-" for anything
     # falsy) must be gone, not merely supplemented.
     assert '" from:" + (row.source_context || "-") +' not in html

@@ -233,7 +233,7 @@ def test_shell_light_mode_retunes_verdict_colors():
 
 
 def test_shell_titles_pending_count():
-    assert "document.title = (rows.length" in app_module._HTML_SHELL
+    assert "document.title = (waiting ?" in app_module._HTML_SHELL
 
 
 def test_shell_renders_pending_expiry():

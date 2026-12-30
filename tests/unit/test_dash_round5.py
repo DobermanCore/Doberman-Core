@@ -88,18 +88,13 @@ def test_build_gloss_list_is_the_shared_expand_mechanism(tmp_path):
     html = _index_html(tmp_path)
     assert "function buildGlossList(codes) {" in html
     assert 'list.className = "gloss-list";' in html
-    assert 'item.textContent = code + " - " + REASON_DESCRIPTIONS[code];' in html
-    # A feed row is expandable when it has a headline, an explanation, OR a
-    # gloss list (round 6 added `row.headline` to this OR-chain) - not only
-    # an explanation any more.
-    assert (
-        "var expandable = Boolean(row.headline) || Boolean(row.explanation) || "
-        "Boolean(glossListEl);"
-    ) in html
-    assert "if (expandable) {" in html
+    assert 'code + " - " + REASON_DESCRIPTIONS[code]' in html
+    # A code without a known meaning is still listed.
+    assert "            : code;" in html
+    # Every feed row expands: risk, action and session live in the expansion.
+    assert "var glossListEl = buildGlossList(row.reason_codes);" in html
     # Pending cards render it unconditionally (never collapsed).
-    assert "var pendingGlossList = buildGlossList(row.reason_codes);" in html
-    assert "if (pendingGlossList) { li.appendChild(pendingGlossList); }" in html
+    assert "li.appendChild(buildGlossList(row.reason_codes) ||" in html
 
 
 def test_gloss_list_hidden_attribute_actually_hides_it(tmp_path):
@@ -108,7 +103,7 @@ def test_gloss_list_hidden_attribute_actually_hides_it(tmp_path):
     had this bug already) - without an explicit override, a collapsed feed
     row's gloss list rendered unconditionally instead of staying hidden."""
     html = _index_html(tmp_path)
-    assert ".gloss-list[hidden] { display: none; }" in html
+    assert "\n  [hidden] { display: none !important; }" in html
 
 
 def test_row_styling_is_scoped_to_direct_children_not_the_nested_gloss_list(tmp_path):
@@ -126,8 +121,7 @@ def test_row_styling_is_scoped_to_direct_children_not_the_nested_gloss_list(tmp_
     assert "#pending-list > li { animation: none; }" in html
     assert "#pending-list li {" not in html
     assert "#feed > li {" in html
-    assert "#feed > li[hidden] { display: none; }" in html
-    assert "#feed > li:last-child { border-bottom: none; }" in html
+    assert "#feed > li:not([hidden]) ~ li:not([hidden]) {" in html
     assert "#feed > li:hover { background: var(--ink-2); }" in html
     assert "#feed > li.active {" in html
     # Round 6: the old `#feed > li:focus { outline: none; }` suppression is
@@ -142,8 +136,8 @@ def test_toggle_active_feed_explanation_also_reveals_the_gloss_list(tmp_path):
     start = html.index("function toggleActiveFeedExplanation() {")
     end = html.index("\n      }", start)
     block = html[start:end]
-    assert 'li.querySelector(".gloss-list");' in block
-    assert "glossListEl.hidden = !expanded;" in block
+    # The gloss list sits in the one block the toggle shows and hides.
+    assert 'li.querySelector(".row-details").hidden = !expanded;' in block
 
 
 # --------------------------------------------------------------------------
@@ -158,7 +152,7 @@ def test_deny_gets_the_same_arm_then_confirm_gesture_as_approve(tmp_path):
     # Round 7: this row is now `.gated` (dimmed by `Shortcuts: off`, see
     # test_dash_round7.py) - the binding itself is unchanged.
     assert (
-        '<dt class="gated">d</dt><dd class="gated">Arm Deny on the first pending item, '
+        '<dt class="gated">d</dt><dd class="gated">Arm Deny on the first answerable item, '
         "then Enter to confirm</dd>" in html
     )
     # The keyboard shortcut's "already armed -> just focus" branch is no
@@ -169,10 +163,7 @@ def test_deny_gets_the_same_arm_then_confirm_gesture_as_approve(tmp_path):
 
 def test_shortcuts_toggle_persists_in_localstorage_and_gates_bare_keys(tmp_path):
     html = _index_html(tmp_path)
-    assert (
-        '<button type="button" id="shortcuts-toggle-btn" aria-pressed="true">Shortcuts: on</button>'
-        in html
-    )
+    assert 'id="shortcuts-toggle-btn" aria-pressed="true">Shortcuts: on</button>' in html
     assert 'var SHORTCUTS_ENABLED_KEY = "doberman-dash-shortcuts-enabled";' in html
     assert "window.localStorage.getItem(SHORTCUTS_ENABLED_KEY)" in html
     assert "window.localStorage.setItem(SHORTCUTS_ENABLED_KEY" in html
@@ -303,7 +294,7 @@ def test_totp_field_gets_a_visible_six_digit_label(tmp_path):
 
 def test_stats_render_as_three_labeled_groups(tmp_path):
     html = _index_html(tmp_path)
-    assert 'makeStatGroup("stats-decisions", "decisions")' in html
+    assert 'makeStatGroup("stats-decisions", "decisions (all time)")' in html
     # Round 8: explicitly labeled "(all time)" - build_stats has no window
     # over these two, and the recent-window verdict detail sits right next to
     # the all-time badges, so the two must never read as the same number.
@@ -323,15 +314,12 @@ def test_calm_guard_pip_is_pass_green_not_tan(tmp_path):
 # --------------------------------------------------------------------------
 
 
-def test_mobile_fold_hides_decisions_and_reasons_stat_groups(tmp_path):
+def test_totals_sit_behind_a_disclosure_at_every_width(tmp_path):
+    """Nothing is cut off on a phone any more: the totals are complete, and
+    collapsed until asked for."""
     html = _index_html(tmp_path)
-    # Round 7: the same media block also forces one non-wrapping line (see
-    # test_dash_round7.py) - a substring check, not the old exact-block
-    # match, since that block grew those extra rules.
-    assert (
-        "@media (max-width: 640px) {\n    #stats-decisions, #stats-reasons { display: none; }"
-        in html
-    )
+    assert 'id="totals-btn" aria-expanded="false" aria-controls="stats"' in html
+    assert "#stats-decisions, #stats-reasons { display: none; }" not in html
 
 
 def test_mobile_pending_empty_is_a_single_line_not_a_dashed_box(tmp_path):
@@ -341,8 +329,8 @@ def test_mobile_pending_empty_is_a_single_line_not_a_dashed_box(tmp_path):
     start = html.index("#pending-empty {")
     end = html.index("}", start)
     block = html[start:end]
-    assert "border: none" in block
-    assert "text-align: left" in block
+    assert "border" not in block
+    assert "text-align" not in block
 
 
 # --------------------------------------------------------------------------

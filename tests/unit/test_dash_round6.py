@@ -102,15 +102,15 @@ def test_collapsed_row_shows_headline_expanded_shows_full_explanation(tmp_path):
     initially-hidden element appended right under the (always-visible)
     headline. See test_dash_round7.py for the fuller coverage."""
     html = _index_html(tmp_path)
-    assert "explanationEl.textContent = row.headline || row.explanation;" in html
+    assert "explanationEl.textContent = rowHeadline(row);" in html
     assert 'explanationEl.dataset.headline = row.headline || "";' not in html
-    assert 'fullEl.className = "row-explanation-full";' in html
-    assert "fullEl.hidden = true;" in html
+    assert "return row.headline || row.explanation ||" in html
+    assert 'makeEl("div", "row-explanation-full", row.explanation)' in html
+    assert "details.hidden = true;" in html
     start = html.index("function toggleActiveFeedExplanation() {")
     end = html.index("\n      }", start)
     block = html[start:end]
-    assert 'var fullEl = li.querySelector(".row-explanation-full");' in block
-    assert "fullEl.hidden = !expanded;" in block
+    assert 'li.querySelector(".row-details").hidden = !expanded;' in block
 
 
 def test_headline_leads_the_accessible_name(tmp_path):
@@ -205,9 +205,8 @@ def test_feed_is_aria_live_off_not_a_bare_log(tmp_path):
 def test_announce_toggle_persists_and_gates_the_summary(tmp_path):
     html = _index_html(tmp_path)
     assert (
-        '<button type="button" id="feed-announce-toggle-btn" aria-pressed="true">'
-        "Announce new rows: on</button>"
-    ) in html
+        'id="feed-announce-toggle-btn" aria-pressed="true">Announce new rows: on</button>' in html
+    )
     assert 'var ANNOUNCE_FEED_KEY = "doberman-dash-announce-feed";' in html
     assert "function queueFeedArrivalAnnouncement(verdict) {" in html
     assert "if (!announceFeedEnabled()) { return; }" in html
@@ -226,41 +225,25 @@ def test_summary_announcement_format_and_debounce(tmp_path):
 # --------------------------------------------------------------------------
 
 
-def test_brand_and_connection_guard_share_the_first_topbar_row(tmp_path):
+def test_one_guard_state_carries_the_connection_too(tmp_path):
+    """The header has one state, not a guard pill beside a connection chip: a
+    dropped feed or a failed refresh outranks the waiting count."""
     html = _index_html(tmp_path)
-    start = html.index('<div class="topbar-row1">')
-    end = html.index('</div>\n    <div class="topbar-right">', start)
-    row1 = html[start:end]
-    assert 'class="brand"' in row1
-    assert 'id="status"' in row1
-    assert 'id="guard-status"' in row1
+    assert html.count('id="guard-status"') == 1
+    assert 'id="status"' not in html
+    start = html.index("function renderGuard() {")
+    block = html[start : html.index("\n      }", start)]
+    assert 'conn.feed === "dropped" || pendingStale' in block
+    assert block.index('conn.feed === "dropped"') < block.index("waitingCount")
 
 
-def test_posture_badge_is_actually_hidden_on_wide_screens(tmp_path):
-    """Caught live in Chrome: `.badge`'s own `display: inline-flex` (an
-    AUTHOR rule) overrides the `hidden` attribute's UA `display: none`
-    outright regardless of specificity, so the badge rendered on a 1568px
-    viewport despite carrying `hidden` - the same class of bug this file's
-    other `[hidden]`-restatement comments describe elsewhere."""
+def test_mode_and_enforcement_stay_reachable_on_a_phone(tmp_path):
+    """The header's mode button is hidden at <=640px; the settings sheet then
+    opens the same form and says the same two words."""
     html = _index_html(tmp_path)
-    start = html.index("#posture-badge { display: none; }")
-    assert start != -1
-    # Must appear BEFORE the <=640px media rule that shows it again, and at
-    # ID-selector specificity (not folded into the shared `.badge` rule).
-    media_pos = html.index("#posture-badge { display: inline-flex; }")
-    assert start < media_pos
-
-
-def test_posture_badge_joins_mode_and_enforcement_for_the_mobile_fold(tmp_path):
-    html = _index_html(tmp_path)
-    assert '<span class="badge badge-neutral" id="posture-badge" hidden>posture: -</span>' in html
-    assert ('postureBadge.textContent = "posture: " + s.mode + " · " + enforcementWord;') in html
-    media_start = html.rindex("@media (max-width: 640px) {")
-    mode_pos = html.index(
-        "#mode-badge, #enforcement-badge, #theme-toggle-btn { display: none; }", media_start
-    )
-    posture_pos = html.index("#posture-badge { display: inline-flex; }", media_start)
-    assert media_start < mode_pos < posture_pos
+    assert 'id="panel-mode-btn"' in html
+    assert "panelModeValue.textContent =" in html
+    assert 'panelModeBtn.addEventListener("click"' in html
 
 
 # --------------------------------------------------------------------------
@@ -272,16 +255,8 @@ def test_enforcement_reads_a_single_word_with_the_pair_in_title(tmp_path):
     html = _index_html(tmp_path)
     assert 'enforce: "enforcing"' in html
     assert 'monitor: "monitoring"' in html
-    assert 'enforcementBadge.textContent = "enforcement: " + enforcementWord;' in html
+    assert "enforcementBadge.textContent = enforcementWord;" in html
     assert 'enforcementBadge.title = ENFORCEMENT_TITLE[s.enforcement] || "";' in html
-
-
-def test_connected_chip_and_guard_pill_are_visually_distinct_shapes(tmp_path):
-    html = _index_html(tmp_path)
-    start = html.index("  .chip {")
-    end = html.index("}", start)
-    assert "border-radius: var(--r-sm);" in html[start:end]
-    assert "border-radius: 999px" not in html[start:end]
 
 
 def test_mode_form_title_is_visible_with_a_tail_pointing_at_its_trigger(tmp_path):
@@ -305,14 +280,12 @@ def test_shortcuts_off_dims_the_binding_list_and_marks_the_title(tmp_path):
     assert 'shortcutsDlEl.classList.toggle("dimmed", !on);' in block
 
 
-def test_theme_toggle_moves_into_the_shortcuts_panel_on_narrow_screens(tmp_path):
+def test_theme_toggle_lives_in_settings_at_every_width(tmp_path):
+    """One theme button, in the Settings panel, not one per breakpoint."""
     html = _index_html(tmp_path)
-    assert (
-        '<button type="button" id="panel-theme-toggle-btn">Switch to light theme</button>' in html
-    )
-    assert 'panelThemeToggleBtn.addEventListener("click", toggleTheme);' in html
-    media_start = html.rindex("@media (max-width: 640px) {")
-    assert html.index("#theme-toggle-btn { display: none; }", media_start) > media_start
+    assert html.count("Switch to light theme</button>") == 1
+    start = html.index('id="settings-panel"')
+    assert 'id="theme-toggle-btn"' in html[start : html.index('id="shortcuts-panel"', start)]
 
 
 # --------------------------------------------------------------------------
@@ -321,13 +294,12 @@ def test_theme_toggle_moves_into_the_shortcuts_panel_on_narrow_screens(tmp_path)
 
 
 def test_horizon_crossing_announces_exactly_once_per_card(tmp_path):
+    """expireCard is one-way and returns early on a card already expired."""
     html = _index_html(tmp_path)
-    start = html.index("function tickCountdowns() {")
-    end = html.index("\n      }", start)
-    block = html[start:end]
-    assert "if (!node.dataset.horizonAnnounced) {" in block
-    assert 'node.dataset.horizonAnnounced = "1";' in block
-    assert 'announce("Approval moved to your terminal.");' in block
+    start = html.index("function expireCard(card) {")
+    block = html[start : html.index("\n      }", start)]
+    guard = block.index("if (card.expired) { return; }")
+    assert guard < block.index('announce("Approval moved to your terminal: "')
 
 
 # --------------------------------------------------------------------------

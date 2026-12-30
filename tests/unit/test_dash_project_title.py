@@ -61,9 +61,7 @@ def test_js_title_update_uses_the_project_qualified_title_not_the_old_hardcode(t
     # U+2014, see test_dash_round5.py::test_served_shell_has_no_em_dash), so
     # there's no ensure_ascii escaping to account for here either.
     assert '"widget-service - Doberman Dashboard"' in html
-    assert (
-        'document.title = (rows.length ? "(" + rows.length + ") " : "") + DASH_BASE_TITLE;' in html
-    )
+    assert 'document.title = (waiting ? "(" + waiting + ") " : "") + DASH_BASE_TITLE;' in html
     # The old form re-hardcoded the base string inline instead of a variable.
     assert '+ "Doberman Dashboard";' not in html
 

@@ -208,7 +208,7 @@ _HTML_SHELL = """<!doctype html>
     overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
   }
   body {
-    margin: 0 auto; padding: 1.5rem 1.5rem 4rem; min-height: 100vh; max-width: 1080px;
+    margin: 0 auto; padding: 0 1.5rem 3rem; min-height: 100vh; max-width: 1080px;
     font: 14px/1.5 var(--font);
     background: var(--ink-0); color: var(--fg);
     -webkit-font-smoothing: antialiased;
@@ -217,24 +217,21 @@ _HTML_SHELL = """<!doctype html>
   :focus-visible {
     outline: 2px solid var(--tan-hi); outline-offset: 2px; border-radius: var(--r-sm);
   }
-  /* --fs-3 (16px), not --fs-1 (12px) - a heading must outrank the badges
-     sitting next to it (round 8), not read smaller than the metadata it
-     titles. */
   h2 {
-    font-family: var(--mono); font-size: var(--fs-3); font-weight: 600;
-    letter-spacing: .08em; text-transform: uppercase; color: var(--fg-3);
-    margin: 1.75rem 0 .6rem;
+    font-family: var(--font); font-size: var(--fs-3); font-weight: 600; color: var(--fg);
+    margin: 0;
   }
+  h2:focus { outline: none; }
+  section { margin-top: 1.5rem; }
+  /* An author `display` otherwise outranks the UA's own [hidden] rule. */
+  [hidden] { display: none !important; }
   button, input, select {
     font: inherit;
   }
-  /* Placeholder text defaults to a browser-chosen, often-translucent grey in
-     several engines - measured under 4.5:1 on this palette's input
-     backgrounds. `opacity: 1` stops that translucency from further diluting
-     the token, which is itself engineered to clear 4.5:1 against the
-     `--ink-2` input background in both themes (see the `--fg-3` comment
-     above). */
+  /* `opacity: 1` stops an engine's own translucency from diluting a token
+     tuned to clear 4.5:1 on the --ink-2 input background in both themes. */
   ::placeholder { color: var(--fg-3); opacity: 1; }
+  input { caret-color: var(--tan-hi); }
   button {
     cursor: pointer; min-height: 44px; min-width: 44px; padding: .5rem .9rem;
     display: inline-flex; align-items: center; justify-content: center; gap: .35rem;
@@ -243,98 +240,63 @@ _HTML_SHELL = """<!doctype html>
   }
   button:disabled { opacity: .55; cursor: default; }
   input, select { min-height: 44px; }
+  select { cursor: pointer; }
+  .icon { width: 1rem; height: 1rem; flex: none; stroke: currentColor; stroke-width: 1.5; fill: none; }
+  /* One row, at most 56px. Pinned so the guard state and the mode control stay
+     reachable down a long feed. z-index stays below the scrim (14), the mode
+     form (15) and the panels (20). */
   .topbar {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    gap: .6rem 1rem;
-    padding-bottom: 1.1rem; margin-bottom: 1.5rem; border-bottom: 1px solid var(--rule-2);
-    /* Pinned so the connection/guard/posture controls (and the mode-change
-       trigger) stay reachable while scrolling a long feed - the popover and
-       scrim are `position: fixed` (viewport-relative, see positionModeForm),
-       so anchoring them off a sticky trigger needs no change there. z-index
-       stays BELOW the scrim (14) / mode-form (15) / shortcuts panel (20) so
-       an open popover still stacks above the pinned bar, not under it. */
+    display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+    height: 56px; border-bottom: 1px solid var(--rule-2);
     position: sticky; top: 0; z-index: 10; background: var(--ink-0);
   }
-  /* JS toggles this once `window.scrollY > 0` (see the scroll listener below)
-     - a stronger separator than the always-on border above, so the pinned
-     bar visibly lifts off the content scrolling underneath it. */
-  .topbar.scrolled { box-shadow: 0 1px 0 var(--rule-2), 0 6px 12px -8px oklch(0% 0 0 / 35%); }
-  .brand { display: inline-flex; align-items: center; gap: .6rem; }
+  .topbar.scrolled { box-shadow: 0 6px 12px -8px oklch(0% 0 0 / 35%); }
+  .topbar-row1 { display: flex; align-items: center; gap: .9rem; min-width: 0; }
+  .topbar-right { display: flex; align-items: center; gap: .4rem; flex: none; }
+  .topbar-group { display: inline-flex; align-items: center; gap: .4rem; }
+  .brand { display: inline-flex; align-items: center; gap: .6rem; min-width: 0; }
   .brand img { height: 28px; width: auto; flex: none; display: block; }
   .brand .word {
     font-family: var(--mono); font-weight: 700; font-size: var(--fs-3);
     letter-spacing: .06em; color: var(--tan);
   }
   .brand .project {
-    font-family: var(--mono); font-weight: 600; font-size: var(--fs-3);
-    color: var(--fg-2); padding-left: .6rem; margin-left: .6rem;
-    border-left: 1px solid var(--rule);
+    font-family: var(--mono); font-weight: 600; font-size: var(--fs-2); color: var(--fg-2);
+    padding-left: .6rem; border-left: 1px solid var(--rule);
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  /* Brand + connection/guard travel together as one unit (round 6) so a
-     narrow viewport can keep them on the SAME first row - see the <=640px
-     block below, where this is the row that must fit brand + dot + pill. */
-  .topbar-row1 { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
-  .topbar-right { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
-  /* Three visually separated clusters - status / posture / utilities - so the
-     topbar reads as grouped controls instead of one long undifferentiated row. */
-  .topbar-group { display: inline-flex; align-items: center; gap: .6rem; }
-  .topbar-group + .topbar-group {
-    padding-left: .9rem; margin-left: .3rem; border-left: 1px solid var(--rule-2);
-  }
-  /* Round 6: a plain-text TAG chip (rounded rect), not a pill - the guard
-     pill below (.status-pill, border-radius: 999px) is the only true pill,
-     so the two green "connected" / "ON GUARD" states read as visually
-     distinct shapes, not just a dot vs. a pip glyph. */
-  .chip {
-    display: inline-flex; align-items: center; gap: .4rem;
-    font-family: var(--mono); font-size: var(--fs-1); letter-spacing: .02em;
-    padding: .32rem .6rem; border: 1px solid var(--rule); border-radius: var(--r-sm);
-    background: var(--ink-2); color: var(--fg-3); white-space: nowrap;
-  }
-  .dot { width: .5rem; height: .5rem; border-radius: 50%; background: var(--neutral); flex: none; }
-  .dot.ok { background: var(--pass); }
-  .dot.err { background: var(--block); }
   .status-pill {
-    display: inline-flex; align-items: center; gap: .45rem;
-    font-family: var(--mono); font-size: var(--fs-1); font-weight: 600; letter-spacing: .03em;
-    padding: .4rem .75rem; border-radius: 999px; border: 1px solid var(--rule);
-    color: var(--fg-3); white-space: nowrap;
+    display: inline-flex; align-items: center; gap: .45rem; flex: none;
+    font-size: var(--fs-1); font-weight: 600;
+    padding: .3rem .7rem; border-radius: 999px; border: 1px solid var(--rule); color: var(--fg-2);
   }
-  .status-pill .pip { font-size: var(--fs-1); }
+  .status-pill .pip { width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; flex: none; }
   .status-pill.ok .pip { color: var(--pass); }
-  .status-pill.alert { color: var(--auth); border-color: var(--auth); background: var(--auth-bg); }
+  .status-pill.alert, .status-pill.warn { color: var(--auth); border-color: var(--auth); background: var(--auth-bg); }
+  .status-pill.err { color: var(--block); border-color: var(--block); background: var(--block-bg); }
   .status-pill.alert .pip { animation: pulse 1.6s ease-in-out infinite; }
   @media (prefers-reduced-motion: reduce) { .status-pill.alert .pip { animation: none; } }
   @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
-  /* Ghost buttons: the theme and shortcuts toggles are conveniences, so they
-     carry no border - the one control that changes the security posture
-     (#mode-edit-btn) is the bordered one in the topbar. */
-  #theme-toggle-btn, #shortcuts-btn, #shortcuts-close-btn, #shortcuts-toggle-btn,
-  #panel-theme-toggle-btn, #feed-announce-toggle-btn {
-    font-family: var(--font); font-size: var(--fs-1); font-weight: 600; padding: .35rem .8rem;
-    border: 1px solid transparent; background: transparent; color: var(--fg-3);
+  .conn-note { margin-top: .75rem; color: var(--block); font-size: var(--fs-2); }
+  #mode-edit-btn {
+    font-size: var(--fs-2); font-weight: 600; border-color: var(--rule); color: var(--fg);
   }
-  #theme-toggle-btn:hover, #shortcuts-btn:hover, #shortcuts-close-btn:hover,
-  #shortcuts-toggle-btn:hover, #panel-theme-toggle-btn:hover, #feed-announce-toggle-btn:hover {
-    border-color: var(--tan-hi); color: var(--tan-hi);
+  #mode-edit-btn[aria-expanded="true"], #mode-edit-btn:hover { background: var(--neutral-bg); }
+  #mode-badge, #enforcement-badge {
+    font: inherit; padding: 0; background: none;
   }
-  #shortcuts-toggle-btn[aria-pressed="false"] { color: var(--fg-3); font-style: italic; }
-  #feed-announce-toggle-btn[aria-pressed="false"] { color: var(--fg-3); font-style: italic; }
-  /* Round 6: `Shortcuts: off` dims the binding list itself, and the panel
-     title grows an "(off)" suffix (see renderShortcutsToggle) - the toggle
-     button alone saying "off" was easy to miss against a full dl of bindings
-     that mostly still work (only the bare single-character ones are gated).
-     Round 7: scoped to `.gated` only (the five bare single-key rows: / r ? a
-     d) - the toggle never gates Up/Down/Enter/Space/Home/End (those are the
-     feed's own roving-focus listener, wired independently of
-     shortcutsEnabled()), so dimming the WHOLE list read as "none of this
-     works" when most of it still did. */
-  #shortcuts-dl.dimmed dt.gated, #shortcuts-dl.dimmed dd.gated { opacity: .55; }
+  #mode-badge { color: var(--fg); }
+  /* Ghost buttons: conveniences, so they carry no border. */
+  #settings-btn, #shortcuts-btn, .sheet-btn {
+    font-size: var(--fs-2); font-weight: 600; color: var(--fg-2);
+  }
+  #settings-btn:hover, #shortcuts-btn:hover, .sheet-btn:hover { background: var(--ink-2); color: var(--fg); }
   .badge {
     display: inline-flex; align-items: center; font-family: var(--mono);
     font-size: var(--fs-1); font-weight: 700; letter-spacing: .02em;
-    padding: .24rem .5rem; border-radius: 5px; line-height: 1.4;
+    padding: .15rem .45rem; border-radius: 5px; line-height: 1.4;
   }
+  .badge, .status-pill { white-space: nowrap; }
   .badge-pass { color: var(--pass); background: var(--pass-bg); }
   .badge-auth { color: var(--auth); background: var(--auth-bg); }
   .badge-block { color: var(--block); background: var(--block-bg); }
@@ -345,87 +307,40 @@ _HTML_SHELL = """<!doctype html>
   .badge-risk-low { color: var(--pass); background: var(--pass-bg); }
   .badge-risk-medium { color: var(--auth); background: var(--auth-bg); }
   .badge-risk-high, .badge-risk-critical { color: var(--block); background: var(--block-bg); }
-  /* Base state: hidden on wide screens. `.badge`'s own `display: inline-flex`
-     (an AUTHOR rule) otherwise overrides the `hidden` ATTRIBUTE's UA
-     `display: none` outright regardless of specificity (author beats
-     user-agent in the cascade) - caught live in Chrome, the same class of
-     bug this file's other `[hidden]`-restatement comments describe. An ID
-     selector here beats `.badge`'s class selector on specificity alone, and
-     the <=640px media rule below (same ID, later in source order) then
-     wins back at that breakpoint. */
-  #posture-badge { display: none; }
-  #stats {
-    margin: 0 0 1.75rem; font-family: var(--mono); font-size: var(--fs-2); color: var(--fg-3);
-    display: flex; flex-wrap: wrap; gap: .6rem 1.4rem; align-items: flex-start;
-    padding: .85rem 1.1rem; border: 1px solid var(--rule-2); border-radius: var(--r);
-    background: var(--ink-1);
-  }
-  /* Three labeled groups (decisions / verdicts / top reasons) instead of one
-     run-on line of bare spans - each group wraps as its own unit. */
-  .stat-group { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
-  .stat-label {
-    font-family: var(--mono); font-size: var(--fs-1); font-weight: 600;
-    letter-spacing: .06em; text-transform: uppercase; color: var(--fg-3);
-  }
-  /* The one number on the card that earns a second look (round 8) - pending
-     count while something needs a human, else the recent BLOCK count (see
-     renderStats' focalGroup) - --fs-4 (20px) is otherwise unused, so this is
-     the single biggest number on the page, full contrast, ahead of every
-     badge/count that's merely --fs-2/body colour. */
-  .focal-number {
-    font-family: var(--mono); font-size: var(--fs-4); font-weight: 700; color: var(--fg);
-  }
-  #stats .count { color: var(--fg); }
-  #stats .retry-link { min-height: auto; padding: 0; }
-  /* Mobile fold: only the verdict badges + the freshness timestamp survive -
-     the decisions/top-reasons groups cost vertical room the first feed row
-     needs at 390px (see docs/SETUP.md's mobile note). Round 7: what's left
-     (three badges + the recent-window detail + the timestamp) still wrapped
-     to two lines at 390px - drop the "recent N: ..." detail too and force
-     one non-wrapping line (scrollable, not clipped, if it's ever still too
-     tight) so "the stats show one line" holds at the narrowest width this
-     dashboard supports. */
-  @media (max-width: 640px) {
-    #stats-decisions, #stats-reasons { display: none; }
-    #stats { flex-wrap: nowrap; overflow-x: auto; }
-    #stats-verdicts .detail { display: none; }
-    /* Round 9: every direct child of #stats (each .stat-group, AND the bare
-       "updated HH:MM:SS" timestamp span appended alongside them) is itself
-       `display:flex;flex-wrap:wrap`-capable or a default flex-shrink:1 item -
-       inside a NOWRAP #stats that still let a child shrink or wrap its own
-       content onto multiple lines instead of just scrolling. The bare
-       timestamp span was the one that actually did (shrank to a ~60px column
-       and wrapped its own text 3 lines tall), which set the whole row's
-       height since align-items is flex-start. `flex: none` stops every child
-       from shrinking/wrapping itself - #stats scrolls horizontally instead. */
-    #stats > * { flex: none; white-space: nowrap; }
-  }
   .empty-state {
     padding: 2rem 1.5rem; border: 1px dashed var(--rule); border-radius: var(--r);
     color: var(--fg-3); font-size: var(--fs-2); text-align: center;
   }
-  /* Round 9: a one-line note at EVERY width, not just <=640px (was a
-     mobile-only override) - the big dashed empty-state box cost the feed's
-     above-the-fold room on a laptop too, and "nothing pending" doesn't need
-     a card of its own at any width. */
+  #feed, #pending-list { list-style: none; }
+  #feed:not(:empty) ~ #feed-empty { display: none; }
+  #pending-list:not(:empty) ~ #pending-empty { display: none; }
+
+  /* Waiting on you. The empty list takes no space, so the heading and the
+     empty sentence share one line. */
+  .waiting { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .9rem; }
   #pending-empty {
     padding: .4rem 0; border: none; text-align: left; font-size: var(--fs-1);
   }
-  #feed, #pending-list { list-style: none; margin: .5rem 0 0; }
-  #feed:not(:empty) ~ #feed-empty { display: none; }
-  #pending-list:not(:empty) ~ #pending-empty { display: none; }
-  /* Direct-child combinator (round 5) - a pending card's own .gloss-list is
-     a <ul> of <li> nested INSIDE this <li>, and a bare descendant selector
-     matched those too (each gloss line rendered as its own bordered/
-     shadowed/animated card). Caught live in Chrome. */
+  #pending-list { flex: 1 0 100%; min-width: 0; max-width: 100%; margin-top: .6rem; }
+  #pending-list:empty { display: none; }
   #pending-list > li {
-    padding: 1.4rem 1.5rem 1.5rem; margin-bottom: .9rem;
+    padding: 1rem 1.25rem; margin-bottom: .75rem;
     border: 1px solid var(--auth); border-radius: var(--r-lg); background: var(--ink-1);
     font-size: var(--fs-2);
-    box-shadow: var(--shadow-card);
-    animation: pending-arrive .28s ease-out both;
+    animation: pending-arrive .2s ease-out both;
   }
   #pending-list > li.stale { opacity: .7; border-style: dashed; }
+  #pending-list > li.expired {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem;
+    padding: .5rem .9rem; border-color: var(--rule-2); background: none;
+  }
+  #pending-list > li.expired > :not(.expired-part) { display: none; }
+  #pending-list > li:not(.expired) > .expired-part { display: none; }
+  .expired-text {
+    flex: 1 1 14rem; min-width: 0; color: var(--fg-2);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .expired-note { color: var(--fg-3); font-size: var(--fs-1); }
   @keyframes pending-arrive {
     from { opacity: 0; transform: translateY(-6px); }
     to { opacity: 1; transform: none; }
@@ -433,99 +348,92 @@ _HTML_SHELL = """<!doctype html>
   @media (prefers-reduced-motion: reduce) {
     #pending-list > li { animation: none; }
   }
-  #pending-list .row-header {
-    display: flex; align-items: center; gap: .5rem; margin-bottom: .6rem; flex-wrap: wrap;
-  }
-  #pending-list .row-header .detail { color: var(--fg); font-family: var(--mono); font-size: var(--fs-2); }
-  /* Downsized from --fs-3 (round 5) - the explanation sentence below is now
-     the card's largest element, not the countdown. */
+  #pending-list .row-header { display: flex; align-items: center; gap: .3rem .6rem; flex-wrap: wrap; }
+  #pending-list .row-header .detail { color: var(--fg-3); font-size: var(--fs-1); }
+  #pending-list .row-header .session { font-family: var(--mono); color: var(--fg-2); }
   #pending-list .countdown {
-    font-family: var(--mono); font-size: var(--fs-2); font-weight: 700; color: var(--auth);
-    margin-left: auto;
+    font-size: var(--fs-2); font-weight: 600; color: var(--auth);
+    margin-left: auto; font-variant-numeric: tabular-nums;
   }
-  /* Sentence first (primary, full-contrast body text, now the card's LARGEST
-     element - round 5), codes second (see .reason-line below) - same
-     hierarchy as the feed's now-primary explanation. */
+  /* The sentence is the card's largest element: it is what gets decided on. */
   #pending-list .row-explanation {
-    margin: .5rem 0 .5rem; color: var(--fg); line-height: 1.6; max-width: 62ch;
-    font-size: var(--fs-3); font-weight: 600;
+    margin: .6rem 0 .4rem; color: var(--fg); line-height: 1.5; max-width: 68ch;
+    font-size: var(--fs-3); font-weight: 600; text-wrap: pretty; overflow-wrap: anywhere;
   }
-  #pending-list .reason-line {
-    margin: 0 0 .5rem; color: var(--fg-3); font-family: var(--mono); font-size: var(--fs-1);
-    overflow-wrap: anywhere;
-  }
-  #pending-list .privacy-note {
-    margin: 0 0 1rem; color: var(--fg-3); font-family: var(--font); font-size: var(--fs-1);
-  }
-  #pending-list .totp-label {
-    display: block; color: var(--fg-3); font-family: var(--font); font-size: var(--fs-1);
-    margin: 0 0 .3rem;
-  }
+  .card-context { margin-top: .6rem; color: var(--fg-2); font-size: var(--fs-1); }
+  .card-context ul { list-style: none; margin-top: .25rem; }
+  .card-context li { display: flex; align-items: center; gap: .5rem; padding: .15rem 0; }
+  #pending-list .privacy-note { margin: .6rem 0 .9rem; color: var(--fg-3); font-size: var(--fs-1); }
+  #pending-list .totp-label { display: block; color: var(--fg-2); font-size: var(--fs-1); margin: 0 0 .3rem; }
   #pending-list input {
-    font-family: var(--mono); font-size: var(--fs-3); padding: .45rem .6rem; margin: 0 .5rem .5rem 0;
+    font-family: var(--mono); font-size: var(--fs-3); padding: .45rem .6rem; margin: 0 0 .75rem;
     letter-spacing: .12em; width: 9rem;
-    background: var(--ink-0); color: var(--fg); border: 1px solid var(--rule); border-radius: 4px;
+    background: var(--ink-0); color: var(--fg); border: 1px solid var(--rule); border-radius: var(--r-sm);
   }
-  #pending-list button { margin: 0 .5rem .5rem 0; }
-  /* Deny is the solid/primary action (Approve stays outlined) but in the
-     neutral/tan fill, not red - a filled red Deny read as "the dangerous
-     button" in review. --block stays reserved for verdict/risk badges and
-     the mode form's downgrade Save (see #mode-save-btn.danger below), where
-     red actually signals danger rather than a routine security decision. */
+  .card-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+  /* Wide enough for "Confirm approve (5)", so arming one button never moves
+     the other under the pointer. */
+  .card-actions .approve, .card-actions .deny { min-width: 10.5rem; font-weight: 600; }
+  /* Deny is the solid/primary action but in tan, not red - a filled red Deny
+     read as "the dangerous button". --block stays reserved for verdict/risk
+     badges and the mode form's downgrade Save. */
   #pending-list button.deny { background: var(--tan); border: 1px solid var(--tan); color: var(--ink-0); }
-  #pending-list button.deny:hover { filter: brightness(1.15); }
+  #pending-list button.deny:hover:not(:disabled) { filter: brightness(1.15); }
   #pending-list button.approve { background: transparent; border: 1px solid var(--auth); color: var(--auth); }
-  #pending-list button.approve:hover { background: var(--auth-bg); }
-  #pending-list button.btn-copy { background: transparent; border: 1px solid var(--rule); color: var(--fg-2); }
-  #pending-list button.btn-copy:hover { border-color: var(--auth); color: var(--fg); }
-  #pending-list .row-error { color: var(--block); font-family: var(--mono); font-size: var(--fs-1); margin-top: .4rem; }
+  #pending-list button.approve:hover:not(:disabled) { background: var(--auth-bg); }
+  #pending-list button.btn-copy { color: var(--fg-2); }
+  #pending-list button.btn-copy:hover:not(:disabled) { background: var(--ink-2); color: var(--fg); }
+  #pending-list .row-error { color: var(--block); font-size: var(--fs-2); margin-top: .5rem; }
   #pending-list .row-error:empty { display: none; }
-  #pending-list .stale-note { color: var(--fg-3); font-size: var(--fs-1); margin-top: .4rem; }
-  #pending-list .stale-note .retry-link { min-height: auto; padding: 0; margin: 0; }
+  #pending-list .stale-note { color: var(--fg-2); font-size: var(--fs-1); margin-top: .5rem; }
+  .row-done { color: var(--pass); font-weight: 600; margin-top: .5rem; }
   .retry-link {
     background: none; border: none; color: var(--tan-hi); text-decoration: underline;
-    padding: 0; min-height: auto; min-width: auto;
+    text-underline-offset: 2px; padding: 0 .25rem;
   }
-  /* The clear-filters link borrows .retry-link's compact look, but as the one
-     actionable control in the no-match empty state it still needs a real
-     44px hit target, not a link's inline auto sizing (it measured under the
-     floor at 390px, but the same gap exists at any width). */
   #feed-clear-filters-btn { min-height: 44px; min-width: 44px; }
-  .section-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-top: 1.4rem; }
-  /* Round 9: a flex item's own margin never collapses with its container's
-     (unlike two plain block siblings) - h2's usual 1.75rem/.6rem margin was
-     landing IN ADDITION to .section-head's own margin-top above, doubling
-     the gap above "Recent decisions" for no visual reason (the button beside
-     it needs no extra room). .section-head's own margin-top is enough. */
-  .section-head h2 { margin: 0; }
-  #refresh-btn {
-    font-family: var(--font); font-size: var(--fs-2); font-weight: 600;
-    background: transparent; border: 1px solid var(--rule); color: var(--fg);
+
+  /* Sessions: one compact row per agent session, a filter for the feed below. */
+  .section-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0 .75rem; min-height: 44px; margin-bottom: .35rem; }
+  .section-note { color: var(--fg-3); font-size: var(--fs-1); }
+  #sessions-all-btn { margin-left: auto; }
+  #sessions-list {
+    list-style: none; border: 1px solid var(--rule-2); border-radius: var(--r); background: var(--ink-1);
+    overflow: hidden;
   }
-  #refresh-btn:hover { border-color: var(--tan-hi); color: var(--tan-hi); }
-  .feed-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: .7rem 0 .8rem; }
-  /* Round 7: the verdict select, the count, and the mobile "Filters"
-     disclosure toggle travel together as one unit so they can share a row in
-     the <=640px column layout (see the mobile override below) - `display:
-     contents` at every OTHER width unwraps it back into plain flex children
-     of .feed-toolbar, so nothing changes visually at desktop widths. */
-  .feed-toolbar-row1 { display: contents; }
-  /* Verdict chips (desktop/wide) vs. a single <select> (<=640px, see
-     #feed-verdict-select below) are two separate controls kept in sync by
-     setVerdictFilter() - a native <select> reads and operates far better
-     than a wrapped row of pill buttons once there's no room for five of
-     them side by side. */
+  #sessions-list > li + li { border-top: 1px solid var(--rule-2); }
+  .session-row {
+    width: 100%; border: 0; border-radius: 0; padding: 0 1rem; gap: 1rem;
+    justify-content: flex-start; text-align: left; font-size: var(--fs-2);
+  }
+  .session-row:hover { background: var(--ink-2); }
+  .session-row:focus-visible { outline-offset: -2px; }
+  .session-row[aria-pressed="true"] { background: var(--ink-2); box-shadow: inset 0 0 0 1px var(--tan); }
+  .session-id { font-family: var(--mono); font-weight: 600; min-width: 9rem; }
+  .session-role { color: var(--fg-3); font-weight: 400; }
+  .session-age { color: var(--fg-3); font-size: var(--fs-1); min-width: 8rem; }
+  .session-ticks { display: inline-flex; gap: 3px; }
+  .tick {
+    width: 1.25rem; height: 1.25rem; border-radius: 4px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-family: var(--mono); font-size: var(--fs-1); font-weight: 700; line-height: 1;
+  }
+  .session-waiting { margin-left: auto; color: var(--auth); font-size: var(--fs-1); font-weight: 600; }
+  #session-select { display: none; }
+
+  /* Decisions */
+  .feed-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: .25rem 0 .75rem; }
   .filter-chip-group { display: flex; gap: .4rem; flex-wrap: wrap; }
   .filter-chip {
-    font-family: var(--mono); font-size: var(--fs-1); padding: .4rem .9rem;
-    border: 1px solid var(--rule); border-radius: 999px; background: var(--ink-2); color: var(--fg-2);
+    font-size: var(--fs-1); padding: .4rem .9rem;
+    border: 1px solid var(--rule); border-radius: 999px; background: transparent; color: var(--fg-2);
   }
-  /* An active chip colors by the verdict it filters to (BLOCK=red, AUTH=amber,
-     PASS=green) - a filter for BLOCK rows should itself read as a BLOCK signal,
-     not the generic amber every chip used before. "All" (no data-verdict) gets
-     the neutral treatment. */
+  .filter-chip:hover { background: var(--ink-2); color: var(--fg); }
+  .filter-chip[data-verdict="BLOCK"], .filter-chip[data-verdict="AUTH"], .filter-chip[data-verdict="PASS"] {
+    font-family: var(--mono);
+  }
   .filter-chip[aria-pressed="true"] {
-    background: var(--neutral-bg); border-color: var(--rule); color: var(--fg);
+    background: var(--ink-3); border-color: var(--fg-3); color: var(--fg); font-weight: 600;
   }
   .filter-chip[data-verdict="BLOCK"][aria-pressed="true"] {
     background: var(--block-bg); border-color: var(--block); color: var(--block);
@@ -536,161 +444,110 @@ _HTML_SHELL = """<!doctype html>
   .filter-chip[data-verdict="PASS"][aria-pressed="true"] {
     background: var(--pass-bg); border-color: var(--pass); color: var(--pass);
   }
-  #feed-filter {
-    font-family: var(--font); font-size: var(--fs-2); padding: .5rem .8rem;
+  #feed-filter, #feed-verdict-select, #session-select {
+    font-size: var(--fs-2); padding: .5rem .8rem;
     border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--ink-2); color: var(--fg);
-    flex: 1 1 12rem;
   }
-  /* Hidden by default (desktop keeps the chip group, see .filter-chip-group
-     above) - shown only <=640px, see the mobile block below. */
+  #feed-filter { flex: 1 1 10rem; min-width: 0; }
   #feed-verdict-select {
     display: none;
-    font-family: var(--mono); font-size: var(--fs-1); padding: .4rem .7rem;
-    border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--ink-2); color: var(--fg);
   }
-  /* Same ghost-button look as the theme/shortcuts toggles - a convenience
-     disclosure, not a control that changes what's on screen by itself.
-     Hidden at desktop: the filter input + announce toggle it discloses are
-     already inline there (see #feed-filters-panel below). */
-  #feed-filters-toggle-btn {
-    display: none;
-    font-family: var(--font); font-size: var(--fs-1); font-weight: 600; padding: .35rem .8rem;
-    border: 1px solid var(--rule); border-radius: var(--r-sm); background: transparent; color: var(--fg-3);
+  #feed-session-chip {
+    font-size: var(--fs-1); font-weight: 600; border-color: var(--tan); color: var(--fg);
   }
-  #feed-filters-toggle-btn:hover { border-color: var(--tan-hi); color: var(--tan-hi); }
-  /* Desktop: no wrapping box at all - `display: contents` unwraps the text
-     filter + announce toggle back into plain flex children of
-     .feed-toolbar, same trick as .feed-toolbar-row1 above. An author
-     `display` here outranks the UA's `[hidden]` rule (the mode form and the
-     feed's own row-hiding above have the identical bug), so this stays
-     visible regardless of the mobile disclosure's collapsed/expanded state -
-     the <=640px override below is what actually makes `hidden` hide it. */
-  #feed-filters-panel { display: contents; }
-  /* Round 9: no max-height at any width - an inner `overflow-y: auto`
-     scroller nested inside the page's own scroll was a two-scrollbars trap
-     (round 8 already dropped it at <=640px; the same trap exists at every
-     width). The page scrolling instead is also what keeps the first feed row
-     above the fold on a laptop, alongside the compact #pending-empty below. */
+  #feed-session-chip:hover { background: var(--ink-2); }
+  #feed-count { color: var(--fg); font-size: var(--fs-2); align-self: center; }
+  #feed-count:empty { display: none; }
+  /* No height cap at any width: a scroller nested in the page's own scroll
+     is a two-scrollbars trap. */
   #feed {
     border: 1px solid var(--rule-2); border-radius: var(--r); background: var(--ink-1);
   }
-  /* Direct-child combinator (round 5) - a feed row's own .gloss-list is a
-     <ul> of <li> nested INSIDE this <li>, and a bare descendant selector
-     matched those too (each gloss line inherited the row's padding/font/
-     hover/focus/active treatment). Caught live in Chrome alongside the
-     identical #pending-list bug above. */
+  #feed:empty { border: 0; }
   #feed > li {
-    padding: .6rem 1.1rem; border-bottom: 1px solid var(--rule-2);
-    font-size: var(--fs-2); font-family: var(--mono);
-    transition: background-color var(--d);
+    font-size: var(--fs-2);
+    transition: background-color var(--d); scroll-margin: 64px 0 8px;
   }
-  #feed li .row-main { display: flex; align-items: baseline; gap: .5rem; }
-  /* The filter hides rows with the `hidden` attribute; an author `display`
-     on the same element outranks the UA's [hidden] rule, so restate it here
-     (the mode form had exactly this bug). */
-  #feed > li[hidden] { display: none; }
-  #feed > li:last-child { border-bottom: none; }
+  /* Between visible rows only: a filtered-out last row must not leave a line. */
+  #feed > li:not([hidden]) ~ li:not([hidden]) { border-top: 1px solid var(--rule-2); }
   #feed > li:hover { background: var(--ink-2); }
-  /* A row with an explanation is click/tap-expandable (see the feed's click
-     handler below); a bare PASS row with no explanation carries nothing to
-     expand, so it gets no pointer cursor. */
   #feed > li.has-explanation { cursor: pointer; }
-  /* Real roving focus (Up/Down/Home/End move DOM focus here, see
-     setActiveFeedEntry). Round 6: `.active` and a plain `:focus` rule
-     (outline suppressed to `none` on it) used to be two separate rules of
-     EQUAL specificity (0,0,1,1 each) - source order made the suppression
-     win over the active row's own outline on the very row that was both
-     active AND focused (which is every roving-focus row, since
-     setActiveFeedEntry() always calls .focus() right after adding the
-     class), so the ring never actually rendered. One rule, no suppression,
-     at the highest specificity either state needs. */
   #feed > li.active { background: var(--ink-2); }
   #feed > li:focus-visible, #feed > li.active:focus {
     outline: 2px solid var(--tan-hi); outline-offset: -2px;
   }
-  #feed li .detail { color: var(--fg-3); overflow-wrap: anywhere; }
-  /* Shared with the pending card's own reason line below - not scoped to the
-     feed, since both use the same glossed-span markup (appendReasonCodeSpans). */
-  .reason-code[title] { text-decoration: underline dotted; text-underline-offset: 2px; }
-  /* No more per-code "?" buttons (round 5 - they were Tab-focusable inside a
-     list that otherwise deliberately has no per-row buttons). A row with
-     glossed codes is itself the toggle: a feed row with an explanation
-     already expands by click/tap/Enter/Space (see .has-explanation below);
-     expanding it reveals this same muted list. Pending cards are never
-     collapsed, so they just render it always-visible. */
-  .gloss-list {
-    list-style: none; margin: .5rem 0 0; padding: 0;
-    display: flex; flex-direction: column; gap: .2rem;
-    color: var(--fg-3); font-family: var(--font); font-size: var(--fs-1);
-  }
-  /* An author `display` on the same element outranks the UA's [hidden] rule
-     (the mode form and the feed filter both had exactly this bug) - a
-     collapsed feed row's gloss list was rendering unconditionally without
-     this. Pending cards never set `hidden` at all, so this never hides them. */
-  .gloss-list[hidden] { display: none; }
-  /* First line, body face, full contrast - the human "why" is the row's
-     PRIMARY text; the verdict/action metadata below it is secondary. One
-     line by default, click/tap or Enter/Space (roving focus) expands it
-     (see the feed's click handler and keydown handler) since some
-     explanations run well past a single line. */
+  #feed li .row-main { display: flex; align-items: center; gap: .75rem; min-height: 44px; padding: .4rem 1rem; }
+  .row-verdict { flex: none; width: 3.75rem; }
+  /* Collapsed: one line. The full sentence sits in .row-details. */
   #feed li .row-explanation {
     color: var(--fg); font-family: var(--font); font-size: var(--fs-2);
-    line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  /* Round 7: expanding a row no longer REPLACES the headline with the full
-     sentence (a keyboard user landing back on a collapsed row used to lose
-     the very fragment that told rows apart) - the full sentence is now its
-     OWN element, appended under the (always-visible) headline, hidden until
-     the row is expanded. */
-  #feed li .row-explanation-full {
-    color: var(--fg); font-family: var(--font); font-size: var(--fs-2);
-    line-height: 1.5; margin-top: .3rem; max-width: 62ch;
+  #feed li[aria-expanded="true"] .row-explanation { white-space: normal; overflow-wrap: anywhere; }
+  #feed li .row-explanation.quiet { color: var(--fg-2); }
+  .row-session, .row-outcome, .row-time { flex: none; color: var(--fg-3); font-size: var(--fs-1); }
+  .row-session { margin-left: auto; width: 6.5rem; font-family: var(--mono); }
+  .row-outcome { width: 9.5rem; color: var(--fg-2); }
+  .row-time { width: 7.5rem; text-align: right; font-variant-numeric: tabular-nums; }
+  .row-break { display: none; }
+  .row-details { padding: 0 1rem .9rem 5.5rem; cursor: auto; }
+  #feed li .row-explanation-full { color: var(--fg); line-height: 1.5; max-width: 68ch; }
+  #feed li .detail {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .75rem;
+    color: var(--fg-2); font-size: var(--fs-1); margin-top: .4rem; overflow-wrap: anywhere;
   }
-  #feed li .row-explanation-full[hidden] { display: none; }
-  /* The metadata line (verdict/risk badges + action/target/reason codes) now
-     reads as the SECONDARY line under the explanation - already muted mono
-     via .detail above; this just adds the spacing that used to sit above
-     .row-explanation instead. */
-  #feed li .row-explanation ~ .row-main { margin-top: .3rem; }
-  .feed-note {
-    padding: .6rem 1.1rem; color: var(--fg-3); font-family: var(--mono); font-size: var(--fs-1);
-    border-top: 1px solid var(--rule-2);
+  .gloss-list {
+    list-style: none; margin: .4rem 0 0; padding: 0;
+    display: flex; flex-direction: column; gap: .2rem;
+    color: var(--fg-2); font-size: var(--fs-1); overflow-wrap: anywhere;
   }
-  #mode-edit-btn {
-    font-size: var(--fs-1); font-weight: 600; padding: .35rem .7rem;
-    border: 1px solid var(--fg-3); border-radius: 4px; background: transparent;
-    color: var(--fg-2);
+  .show-session { margin-top: .6rem; font-size: var(--fs-1); font-weight: 600; border-color: var(--rule); color: var(--fg); }
+  .show-session:hover { border-color: var(--tan-hi); color: var(--tan-hi); }
+  .feed-note { padding: .6rem 1rem; color: var(--fg-3); font-size: var(--fs-1); }
+
+  /* Footer line */
+  .footer {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem;
+    margin-top: 1.5rem; border-top: 1px solid var(--rule-2); padding-top: .5rem;
+    color: var(--fg-3); font-size: var(--fs-1);
   }
-  #mode-edit-btn[aria-expanded="true"] { background: var(--neutral-bg); color: var(--fg); }
-  #mode-edit-btn:hover { background: var(--neutral-bg); color: var(--fg); }
+  #totals-btn { padding-left: 0; font-size: var(--fs-2); font-weight: 600; color: var(--fg-2); }
+  #totals-btn:hover { color: var(--fg); }
+  #totals-btn .icon { transition: transform var(--d); }
+  #totals-btn[aria-expanded="true"] .icon { transform: rotate(90deg); }
+  #stats-updated { margin-left: auto; font-variant-numeric: tabular-nums; }
+  #refresh-btn { font-size: var(--fs-2); font-weight: 600; border-color: var(--rule); color: var(--fg); }
+  #refresh-btn:hover { border-color: var(--tan-hi); color: var(--tan-hi); }
+  #stats { flex: 1 0 100%; font-size: var(--fs-2); color: var(--fg-2); }
+  #stats:not([hidden]) { display: grid; gap: .6rem; padding: .25rem 0 .75rem; }
+  .stat-group { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; }
+  .stat-label { min-width: 11rem; color: var(--fg-3); }
+  #stats .count { color: var(--fg); font-weight: 600; }
+
+  /* The mode form: a popover under its trigger (anchorPopover), or a bottom
+     sheet above the scrim at <=640px. */
+  #mode-form {
+    position: fixed; z-index: 15; background: var(--ink-1); box-shadow: var(--shadow-card);
+    font-size: var(--fs-2);
+  }
   #mode-form:not([hidden]) {
-    display: flex; flex-wrap: wrap; align-items: center; gap: .5rem;
-    margin: -.2rem 0 1.2rem; font-size: var(--fs-2);
+    display: flex; flex-wrap: wrap; align-items: center; gap: .6rem;
   }
-  /* >=641px: an anchored popover under the posture cluster (positioned in JS -
-     see positionModeForm - right-aligned to #mode-edit-btn) instead of an
-     inline band, with the surface/shadow of a card. <=640px keeps the
-     full-width band below (see the max-width:640px block). */
   @media (min-width: 641px) {
     #mode-form:not([hidden]) {
-      position: fixed; width: 28rem; max-width: calc(100vw - 2rem);
-      padding: 1rem 1.25rem; margin: 0; border-radius: var(--r-lg);
-      background: var(--ink-1); box-shadow: var(--shadow-card); z-index: 15;
+      width: 28rem; max-width: calc(100vw - 1rem);
+      padding: 1rem 1.25rem; border-radius: var(--r-lg);
     }
-    /* A small tail pointing back at #mode-edit-btn (positionModeForm
-       right-aligns the popover under it) - so the popover reads as
-       anchored to its trigger, not a stray floating box. */
+    /* A small tail under the trigger; --tail-left is set by anchorPopover. */
     #mode-form:not([hidden])::before {
-      content: ""; position: absolute; top: -7px; right: 1.4rem;
+      content: ""; position: absolute; top: -7px; left: var(--tail-left, 1.4rem);
       width: 14px; height: 14px; background: var(--ink-1);
       transform: rotate(45deg); border-radius: 2px 0 0 0;
-      box-shadow: -1px -1px 2px -1px oklch(0% 0 0 / 30%);
     }
   }
   /* A blocked dismiss (Escape/outside click while a change is pending, see
      attemptCloseModeForm) shakes the popover once - a silent no-op read as
-     broken. prefers-reduced-motion: reduce drops the transform entirely,
-     the aria-live hint text change alone still carries the signal. */
+     broken. */
   @keyframes mode-form-nudge {
     0%, 100% { transform: translateX(0); }
     25% { transform: translateX(-6px); }
@@ -698,17 +555,8 @@ _HTML_SHELL = """<!doctype html>
   }
   #mode-form.nudge { animation: mode-form-nudge .3s ease-in-out; }
   @media (prefers-reduced-motion: reduce) { #mode-form.nudge { animation: none; } }
-  /* Visible popover title (round 6 - was sr-only, so the popover had no
-     on-screen heading at all) - same look as the shortcuts panel's title. */
-  #mode-form-title {
-    flex-basis: 100%; margin: 0 0 .3rem;
-    font-family: var(--mono); font-size: var(--fs-1); font-weight: 600;
-    letter-spacing: .08em; text-transform: uppercase; color: var(--fg-3);
-  }
-  /* A translucent scrim behind the popover while it's open - #main and
-     #header are also `inert` at that point (see openModeForm), so the scrim
-     is mostly a visual cue; it also doubles as an oversized outside-click
-     target since the light-dismiss handler is on `document`. */
+  #mode-form-title { flex-basis: 100%; }
+  #mode-form-title, .panel-title { font-size: var(--fs-3); font-weight: 600; color: var(--fg); }
   #mode-scrim {
     position: fixed; inset: 0; z-index: 14; background: oklch(0% 0 0 / 45%);
   }
@@ -717,160 +565,94 @@ _HTML_SHELL = """<!doctype html>
      one form of this hint that actually weakens the guard. */
   #mode-hint.lowering { color: var(--block); }
   #mode-hint:empty { display: none; }
-  /* Round 9: the "hard blocks stay in force regardless of mode" reassurance
-     is its OWN element in the quieter --fg-2 tone, not appended into
-     #mode-hint's block-colored sentence above - a downgrade's actual
-     requirement/threshold change and the reassurance that you're still safe
-     are different severities and read poorly painted the identical color. */
+  /* The reassurance is quieter than the requirement above it: a different
+     severity, so a different tone. */
   #mode-reassurance { flex-basis: 100%; margin: -.1rem 0 .2rem; color: var(--fg-2); font-size: var(--fs-1); }
   #mode-reassurance:empty { display: none; }
   #mode-form select, #mode-form input {
-    font-size: var(--fs-2); padding: .35rem .55rem;
-    background: var(--ink-2); color: var(--fg); border: 1px solid var(--rule); border-radius: 4px;
+    font-size: var(--fs-2); padding: .35rem .6rem;
+    background: var(--ink-2); color: var(--fg); border: 1px solid var(--rule); border-radius: var(--r-sm);
   }
-  #mode-form input { width: 16rem; letter-spacing: .04em; }
+  #mode-form input { width: 16rem; }
   .mode-form-actions { display: flex; gap: .5rem; align-items: center; }
-  #mode-form button {
-    font-size: var(--fs-2); font-weight: 600; padding: .35rem .85rem;
-    border: 1px solid var(--rule); border-radius: 4px; background: transparent;
-    color: inherit;
-  }
-  #mode-save-btn { border-color: var(--pass); color: var(--pass); }
+  #mode-form button { font-size: var(--fs-2); font-weight: 600; border-color: var(--rule); }
+  #mode-form #mode-save-btn { border-color: var(--pass); color: var(--pass); }
   #mode-save-btn:hover { background: var(--pass-bg); }
   /* A selected mode LOWER than the current one restyles Save to the BLOCK
-     color and requires the same arm-then-confirm gesture as Approve (see the
-     modeSaveBtn click handler) - a strictness downgrade is gated at least as
-     hard as an approval, never a single frictionless click. */
-  #mode-save-btn.danger { border-color: var(--block); color: var(--block); }
+     color and requires the same arm-then-confirm gesture as Approve. */
+  #mode-form #mode-save-btn.danger { border-color: var(--block); color: var(--block); }
   #mode-save-btn.danger:hover { background: var(--block-bg); }
   #mode-cancel-btn:hover { background: var(--neutral-bg); }
-  #mode-success { color: var(--pass); font-family: var(--mono); font-size: var(--fs-1); }
-  #mode-error { color: var(--block); font-family: var(--mono); font-size: var(--fs-1); }
-  /* >=641px: anchored under the "?" trigger by JS (positionShortcutsPanel),
-     same fixed-position technique as the mode-form popover (positionModeForm)
-     - JS sets top/right inline on open, clamped to stay inside the viewport.
-     This media query is only the pre-JS/no-JS fallback (round 5 - without
-     it, a `position: fixed` box with no inset at all falls back to its
-     static DOM position instead of anywhere near its trigger), so it still
-     reads as "near the button", never the opposite corner. <=640px falls
-     back to the fixed viewport corner below instead, since a topbar button
-     can itself have wrapped to an unpredictable position at that width. */
-  #shortcuts-panel {
-    position: fixed; z-index: 20; max-width: 20rem;
-    padding: 1rem 1.25rem; border-radius: var(--r-lg);
+  #mode-success { color: var(--pass); font-size: var(--fs-2); }
+  #mode-error { color: var(--block); font-size: var(--fs-2); }
+  #mode-success:empty, #mode-error:empty { display: none; }
+  .panel {
+    position: fixed; z-index: 20; padding: 1rem 1.25rem; border-radius: var(--r-lg);
     background: var(--ink-1); box-shadow: var(--shadow-card); font-size: var(--fs-2);
   }
+  .panel:focus { outline: none; }
+  /* The pre-JS fallback anchor; anchorPopover sets the real one on open. */
   @media (min-width: 641px) {
     #shortcuts-panel { top: 4.5rem; right: 1.25rem; }
-    /* Wide enough that the theme toggle, the on/off toggle, and Close all
-       fit .panel-actions' one flex row without wrapping - at the base
-       20rem max-width (set for the <=640px fixed-corner case) three buttons
-       of this length wrapped to two lines. */
+    #settings-panel { top: 4.5rem; right: 1.25rem; min-width: 17rem; }
     #shortcuts-panel { max-width: 27rem; }
-    .panel-actions { flex-wrap: nowrap; }
+    #panel-mode-btn { display: none; }
   }
-  @media (max-width: 640px) {
-    #shortcuts-panel { right: 1.25rem; bottom: 1.25rem; }
-  }
-  #shortcuts-panel:focus { outline: none; }
-  /* Round 7: body colour + --fs-2 (was --fg-3/--fs-1, easy to miss next to
-     the muted announce toggle it used to sit beside) - "2 of 43 shown" is
-     feedback about what's actually on screen, not a muted aside, and it now
-     sits right next to the verdict control that produced it (see
-     .feed-toolbar-row1 above) rather than paired with the announce toggle. */
-  #feed-count { color: var(--fg); font-size: var(--fs-2); align-self: center; }
-  /* Empty (no active filter) at initial load - a `<span>` with no `display:
-     none` still costs a full row in the mobile column layout for zero
-     content. Same pattern as #mode-hint:empty above. */
-  #feed-count:empty { display: none; }
-  .row-done { color: var(--pass); font-weight: 600; margin-top: .4rem; }
-  /* A styled <p>, not a heading - this panel is a transient overlay, not a
-     section of the page outline. */
-  #shortcuts-panel .panel-title {
-    font-family: var(--mono); font-size: var(--fs-1); font-weight: 600;
-    letter-spacing: .08em; text-transform: uppercase; color: var(--fg-3);
-    margin: 0 0 .6rem;
-  }
-  #shortcuts-panel dl { display: grid; grid-template-columns: auto 1fr; gap: .3rem .8rem; margin: .5rem 0 .8rem; }
+  .sheet-btn { width: 100%; justify-content: space-between; padding-inline: .6rem; }
+  #settings-panel .panel-title { padding: 0 .6rem .4rem; }
+  .sheet-value { color: var(--fg-3); font-weight: 400; }
+  #shortcuts-dl.dimmed dt.gated, #shortcuts-dl.dimmed dd.gated { opacity: .55; }
+  #shortcuts-panel dl { display: grid; grid-template-columns: auto 1fr; gap: .3rem .8rem; margin: .6rem 0 .8rem; }
   #shortcuts-panel dt { font-family: var(--mono); color: var(--tan-hi); }
   #shortcuts-panel dd { color: var(--fg-2); }
-  /* Same definition as the "Needs attention" chip's own `title` (round 8) -
-     the panel is the one place that definition reaches a keyboard/touch user
-     who never hovers the chip. */
   #shortcuts-panel .panel-note { color: var(--fg-2); margin: 0 0 .8rem; }
-  .panel-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+  @media (max-width: 960px) {
+    .row-session { width: auto; }
+    .row-outcome, .row-time { width: auto; }
+  }
   @media (max-width: 640px) {
-    .topbar { flex-direction: column; align-items: flex-start; }
-    /* Row 1: brand + connection dot + guard pill, nothing else - the goal is
-       the first feed row starting within 600px of the top (round 6). Every
-       rule from here down to #pending-empty below trims vertical padding/
-       margin toward that same budget - none of it changes at wider widths. */
-    .topbar { padding-bottom: .6rem; margin-bottom: .75rem; }
-    h2 { margin-top: .85rem; }
-    /* Round 9: trimmed from .5rem - with #stats > * now nowrap (see below),
-       the focal number's own --fs-4 line-height was the tallest thing in the
-       row and pushed the card to ~61px; a hair less vertical padding clears
-       the <=60px budget without touching that font size. */
-    #stats { padding: .4rem .75rem; margin-bottom: 1rem; }
-    .topbar-row1 { width: 100%; justify-content: space-between; }
-    .topbar-right { width: 100%; }
-    /* mode + enforcement collapse into ONE joined badge ("posture: strict
-       - enforcing"); the standalone theme toggle moves into the shortcuts
-       panel (see #panel-theme-toggle-btn) - only the "?" trigger stays. */
-    #mode-badge, #enforcement-badge, #theme-toggle-btn { display: none; }
-    #posture-badge { display: inline-flex; }
-    /* Wrapped groups would otherwise show a stray leading divider. */
-    .topbar-group + .topbar-group { border-left: none; padding-left: 0; margin-left: 0; }
-    /* A squeezed flex row lets a badge/pill shrink below its text's natural
-       width, which - with no nowrap - wraps "mode: paranoid" onto two lines
-       instead of shrinking the group's own layout. Keep each pill one line
-       and let the GROUP wrap onto a second row instead. */
-    .badge, .status-pill { white-space: nowrap; }
-    .topbar-group { flex-wrap: wrap; row-gap: .4rem; }
+    body { padding: 0 1rem 2rem; }
+    section { margin-top: 1rem; }
+    .topbar { gap: .5rem; }
+    .topbar-row1 { gap: .6rem; flex: 1 1 auto; }
+    .brand { flex: 0 1 auto; }
+    .brand .word, #mode-edit-btn, #shortcuts-btn { display: none; }
+    .brand .project { border-left: 0; padding-left: 0; }
+    /* Bottom sheets: the phone's version of all three popovers. */
+    #mode-form:not([hidden]), .panel {
+      inset: auto 0 0 0; border-radius: var(--r-lg) var(--r-lg) 0 0;
+      padding: 1.25rem 1rem calc(1.25rem + env(safe-area-inset-bottom));
+      max-block-size: calc(100dvh - 4rem); overflow-y: auto;
+      box-shadow: 0 -8px 24px -8px oklch(0% 0 0 / 55%);
+    }
     #mode-form:not([hidden]) { flex-direction: column; align-items: stretch; }
-    #mode-form select, #mode-form input { width: 100%; }
+    #mode-form select, #mode-form input { width: 100%; font-size: var(--fs-3); }
     .mode-form-actions { width: 100%; }
     .mode-form-actions button { flex: 1 1 0; }
-    #feed li .row-main { flex-wrap: wrap; }
-    #feed li .detail { flex-basis: 100%; }
+    #pending-list > li { padding: .9rem 1rem 1rem; }
+    #pending-list > li.expired { padding: .6rem .9rem; }
     #pending-list .countdown { margin-left: 0; flex-basis: 100%; }
-    .feed-toolbar { flex-direction: column; align-items: stretch; margin: .35rem 0 .4rem; gap: .4rem; }
-    /* Round 7: the four verdict chips become one native <select> - a row of
-       five pill buttons (Needs attention/All/BLOCK/AUTH/PASS) has no room at
-       this width, and a <select> reads and operates better than a wrapped
-       button row anyway. */
+    .card-actions { display: grid; grid-template-columns: 1fr 1fr; }
+    .card-actions .approve, .card-actions .deny { min-width: 0; padding-inline: .4rem; }
+    .card-actions .btn-copy { grid-column: 1 / -1; }
+    /* Sessions become one native select. */
+    #sessions-list, #sessions-all-btn, #sessions-more-btn { display: none; }
+    #session-select { display: block; width: 100%; }
     .filter-chip-group { display: none; }
     #feed-verdict-select { display: inline-block; }
-    /* The select + the count + the "Filters" disclosure trigger share ONE
-       row (see .feed-toolbar-row1's desktop `display: contents` above) -
-       the goal is still the first feed row starting within 600px (round 6),
-       so nothing here costs it more than one line. */
-    .feed-toolbar-row1 {
-      display: flex; align-items: center; flex-wrap: wrap; gap: .5rem .6rem; width: 100%;
-    }
-    #feed-filters-toggle-btn { display: inline-flex; }
-    /* The text filter + "Announce new rows" toggle move BEHIND the "Filters"
-       disclosure (collapsed by default - see renderFeedFiltersToggle) so
-       they don't cost the first-feed-row budget above; expanding reveals
-       them stacked, same reasoning as #feed-filter's `flex: none` below. An
-       author `display` on the same element outranks the UA's `[hidden]`
-       rule (the mode form and the feed's own row-hiding above have the
-       identical bug), so both states need restating here. */
-    #feed-filters-panel[hidden] { display: none; }
-    #feed-filters-panel:not([hidden]) {
-      display: flex; flex-direction: column; align-items: stretch; gap: .5rem; width: 100%;
-    }
-    #feed-filter {
-      width: 100%;
-      /* In a column flex-toolbar the main axis is now vertical, so the
-         general `flex: 1 1 12rem` rule (written for a row layout) makes this
-         input GROW to fill the remaining vertical space instead of sizing to
-         its own content - it measured 192px tall. `flex: none` opts back out. */
-      flex: none;
-    }
-    /* Round 9: #pending-empty and #feed's dropped max-height are now BASE
-       (unconditional) rules above - both used to be mobile-only overrides
-       here, moved out because the laptop-width fold needed them too. */
+    #feed-filter, #feed-verdict-select, #session-select { font-size: var(--fs-3); }
+    #feed-filter { flex: 1 1 9rem; }
+    #feed-count { font-size: var(--fs-1); }
+    .feed-toolbar { gap: .5rem; }
+    /* Two-line rows: verdict and headline, then who, how it ended and when. */
+    #feed li .row-main { flex-wrap: wrap; gap: .1rem .6rem; padding: .55rem .9rem; }
+    .row-verdict { width: 3.5rem; }
+    #feed li .row-explanation { flex: 1 1 0; }
+    .row-session { margin-left: 4.1rem; }
+    .row-time { margin-left: auto; }
+    .row-break { display: block; flex-basis: 100%; height: 0; }
+    .row-details { padding: 0 .9rem .9rem; }
+    .stat-label { min-width: 100%; }
   }
 </style>
 </head>
@@ -883,36 +665,40 @@ _HTML_SHELL = """<!doctype html>
         <span class="word">DOBERMAN</span>
         <span class="project">%%DASH_PROJECT_NAME%%</span>
       </div>
-      <div class="topbar-group">
-        <span class="chip" id="status"><span class="dot" id="dot"></span><span id="label">connecting...</span></span>
-        <span class="status-pill ok" id="guard-status"><span class="pip" id="guard-pip" aria-hidden="true">●</span><span id="guard-label">ON GUARD</span></span>
-      </div>
+      <span class="status-pill" id="guard-status"><span class="pip" aria-hidden="true"></span><span id="guard-label">Connecting</span></span>
     </div>
     <div class="topbar-right">
       <div class="topbar-group">
-        <span class="badge badge-neutral" id="mode-badge">mode: -</span>
-        <span class="badge badge-neutral" id="posture-badge" hidden>posture: -</span>
-        <button type="button" id="mode-edit-btn" aria-expanded="false" aria-controls="mode-form">change</button>
-        <span class="badge badge-neutral" id="enforcement-badge">enforcement: -</span>
+        <button type="button" id="mode-edit-btn" aria-expanded="false" aria-controls="mode-form"><span><span class="sr-only">Security mode: </span><span id="mode-badge">-</span>, <span id="enforcement-badge">-</span></span><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
       <div class="topbar-group" id="topbar-utility-group">
-        <button type="button" id="theme-toggle-btn">Switch to light theme</button>
-        <button type="button" id="shortcuts-btn" aria-haspopup="true" aria-expanded="false">Shortcuts (?)</button>
+        <button type="button" id="settings-btn" aria-haspopup="true" aria-expanded="false" aria-controls="settings-panel">Settings</button>
+        <button type="button" id="shortcuts-btn" aria-haspopup="true" aria-expanded="false" aria-controls="shortcuts-panel" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">?</button>
       </div>
     </div>
   </header>
   <main>
     <h1 class="sr-only">Doberman local dashboard</h1>
-    <div id="stats">stats loading...</div>
-    <section aria-labelledby="pending-heading">
-      <h2 id="pending-heading">Pending approvals</h2>
+    <p class="conn-note" id="conn-note" hidden></p>
+    <section class="waiting" aria-labelledby="pending-heading">
+      <h2 id="pending-heading" tabindex="-1">Waiting on you</h2>
       <ul id="pending-list"></ul>
-      <div id="pending-empty" class="empty-state">Nothing pending. Doberman's watching.</div>
+      <div id="pending-empty" class="empty-state">Nothing right now. Doberman's watching.</div>
+    </section>
+    <section id="sessions" aria-labelledby="sessions-heading" hidden>
+      <div class="section-head">
+        <h2 id="sessions-heading">Sessions</h2>
+        <span class="section-note" id="sessions-window"></span>
+        <button type="button" id="sessions-all-btn" class="filter-chip" aria-pressed="true">All sessions</button>
+      </div>
+      <ul id="sessions-list"></ul>
+      <button type="button" id="sessions-more-btn" class="retry-link" hidden></button>
+      <select id="session-select" aria-labelledby="sessions-heading"></select>
     </section>
     <section aria-labelledby="feed-heading">
       <div class="section-head">
-        <h2 id="feed-heading">Recent decisions</h2>
-        <button type="button" id="refresh-btn">Refresh</button>
+        <h2 id="feed-heading">Decisions</h2>
+        <span id="feed-count" aria-live="polite"></span>
       </div>
       <div class="feed-toolbar">
         <div class="filter-chip-group" role="group" aria-label="Filter by verdict">
@@ -922,22 +708,16 @@ _HTML_SHELL = """<!doctype html>
           <button type="button" class="filter-chip" data-verdict="AUTH" aria-pressed="false">AUTH</button>
           <button type="button" class="filter-chip" data-verdict="PASS" aria-pressed="false">PASS</button>
         </div>
-        <div class="feed-toolbar-row1">
-          <select id="feed-verdict-select" aria-label="Filter by verdict">
-            <option value="needs_attention">Needs attention</option>
-            <option value="">All</option>
-            <option value="BLOCK">BLOCK</option>
-            <option value="AUTH">AUTH</option>
-            <option value="PASS">PASS</option>
-          </select>
-          <span id="feed-count" aria-live="polite"></span>
-          <button type="button" id="feed-filters-toggle-btn" aria-expanded="false" aria-controls="feed-filters-panel">Filters</button>
-        </div>
-        <div id="feed-filters-panel" hidden>
-          <label class="sr-only" for="feed-filter">Filter recent decisions by text</label>
-          <input type="search" id="feed-filter" placeholder="Filter (press / to focus)">
-          <button type="button" id="feed-announce-toggle-btn" aria-pressed="true">Announce new rows: on</button>
-        </div>
+        <select id="feed-verdict-select" aria-label="Filter by verdict">
+          <option value="needs_attention">Needs attention</option>
+          <option value="">All</option>
+          <option value="BLOCK">BLOCK</option>
+          <option value="AUTH">AUTH</option>
+          <option value="PASS">PASS</option>
+        </select>
+        <label class="sr-only" for="feed-filter">Filter decisions by text</label>
+        <input type="search" id="feed-filter" placeholder="Filter by text">
+        <button type="button" id="feed-session-chip" hidden><span id="feed-session-chip-text"></span><span class="sr-only">, clear session filter</span><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
       </div>
       <ul id="feed" role="log" aria-live="off" tabindex="0" aria-label="Recent decisions"></ul>
       <div id="feed-empty" class="empty-state">No decisions yet. Doberman's watching quietly.</div>
@@ -947,6 +727,12 @@ _HTML_SHELL = """<!doctype html>
       </div>
       <div id="feed-truncated" class="feed-note" hidden>older rows not shown - see doberman log</div>
     </section>
+  <footer class="footer">
+    <button type="button" id="totals-btn" aria-expanded="false" aria-controls="stats"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>Totals</button>
+    <span id="stats-updated">stats loading...</span>
+    <button type="button" id="refresh-btn">Refresh</button>
+    <div id="stats" hidden></div>
+  </footer>
   </main>
   <div id="mode-scrim" hidden></div>
   <div id="mode-form" hidden role="dialog" aria-modal="true" aria-labelledby="mode-form-title">
@@ -964,25 +750,29 @@ _HTML_SHELL = """<!doctype html>
     <span id="mode-success"></span>
     <span id="mode-error" role="alert"></span>
   </div>
-  <div id="shortcuts-panel" hidden role="region" aria-label="Keyboard shortcuts" tabindex="-1">
+  <div id="settings-panel" class="panel" hidden role="region" aria-label="Settings" tabindex="-1">
+    <p class="panel-title">Settings</p>
+    <button type="button" class="sheet-btn" id="panel-mode-btn">Security mode <span class="sheet-value" id="panel-mode-value">-</span></button>
+    <button type="button" class="sheet-btn" id="theme-toggle-btn">Switch to light theme</button>
+    <button type="button" class="sheet-btn" id="feed-announce-toggle-btn" aria-pressed="true">Announce new rows: on</button>
+    <button type="button" class="sheet-btn" id="shortcuts-toggle-btn" aria-pressed="true">Shortcuts: on</button>
+    <button type="button" class="sheet-btn" id="settings-close-btn">Close</button>
+  </div>
+  <div id="shortcuts-panel" class="panel" hidden role="region" aria-label="Keyboard shortcuts" tabindex="-1">
     <p class="panel-title" id="shortcuts-panel-title">Shortcuts</p>
     <dl id="shortcuts-dl">
       <dt class="gated">/</dt><dd class="gated">Focus the decisions filter</dd>
       <dt>&uarr; / &darr;</dt><dd>Move the active row in the decisions feed</dd>
-      <dt>Enter / Space</dt><dd>Expand or collapse the active row's explanation</dd>
+      <dt>Enter / Space</dt><dd>Expand or collapse the active row</dd>
       <dt>Home / End</dt><dd>Jump to the first/last row in the feed</dd>
-      <dt class="gated">r</dt><dd class="gated">Refresh stats + pending</dd>
-      <dt class="gated">a</dt><dd class="gated">Arm Approve on the first pending item, then Enter to confirm</dd>
-      <dt class="gated">d</dt><dd class="gated">Arm Deny on the first pending item, then Enter to confirm</dd>
+      <dt class="gated">r</dt><dd class="gated">Refresh totals and approvals</dd>
+      <dt class="gated">a</dt><dd class="gated">Arm Approve on the first answerable item, then Enter to confirm</dd>
+      <dt class="gated">d</dt><dd class="gated">Arm Deny on the first answerable item, then Enter to confirm</dd>
       <dt class="gated">?</dt><dd class="gated">Toggle this panel</dd>
-      <dt>Esc</dt><dd>Clear the decisions filter, or close this panel or the mode form</dd>
+      <dt>Esc</dt><dd>Clear the decisions filter, or close the open panel or mode form</dd>
     </dl>
     <p class="panel-note">"Needs attention" = BLOCK + AUTH - what Doberman stopped or escalated.</p>
-    <div class="panel-actions">
-      <button type="button" id="panel-theme-toggle-btn">Switch to light theme</button>
-      <button type="button" id="shortcuts-toggle-btn" aria-pressed="true">Shortcuts: on</button>
-      <button type="button" id="shortcuts-close-btn">Close</button>
-    </div>
+    <button type="button" id="shortcuts-close-btn" class="show-session">Close</button>
   </div>
   <script>
     (function () {
@@ -1120,10 +910,6 @@ _HTML_SHELL = """<!doctype html>
       // to whatever the OS prefers until the user overrides it explicitly.
       var THEME_KEY = "doberman-dash-theme";
       var themeToggleBtn = document.getElementById("theme-toggle-btn");
-      // Round 6: at <=640px the standalone topbar button hides (see the
-      // mobile CSS block) and this one inside the shortcuts panel takes
-      // over - both stay in sync via applyTheme() below either way.
-      var panelThemeToggleBtn = document.getElementById("panel-theme-toggle-btn");
       var mediaDark = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 
       function readStoredTheme() {
@@ -1149,7 +935,6 @@ _HTML_SHELL = """<!doctype html>
         var eff = effectiveTheme(explicit);
         var nextLabel = eff === "dark" ? "Switch to light theme" : "Switch to dark theme";
         themeToggleBtn.textContent = nextLabel;
-        panelThemeToggleBtn.textContent = nextLabel;
       }
       applyTheme(readStoredTheme());
       function toggleTheme() {
@@ -1158,7 +943,6 @@ _HTML_SHELL = """<!doctype html>
         applyTheme(next);
       }
       themeToggleBtn.addEventListener("click", toggleTheme);
-      panelThemeToggleBtn.addEventListener("click", toggleTheme);
 
       // Sticky topbar (round 7): a bottom hairline/shadow that only shows
       // once the page has actually scrolled - at scrollY 0 the plain
@@ -1170,16 +954,16 @@ _HTML_SHELL = """<!doctype html>
       window.addEventListener("scroll", syncTopbarScrolled, { passive: true });
       syncTopbarScrolled();
 
-      var dot = document.getElementById("dot");
-      var label = document.getElementById("label");
+      var connNoteEl = document.getElementById("conn-note");
       var favicon = document.getElementById("favicon");
       var statsEl = document.getElementById("stats");
+      var statsUpdatedEl = document.getElementById("stats-updated");
       var modeBadge = document.getElementById("mode-badge");
       var enforcementBadge = document.getElementById("enforcement-badge");
-      // Combined "posture: strict - enforcing" badge for the <=640px topbar
-      // fold (see the mobile CSS block) - mode + enforcement joined into one
-      // line instead of two separate badges neither of which fits.
-      var postureBadge = document.getElementById("posture-badge");
+      // <=640px: the topbar's mode button hides and this row in the settings
+      // sheet opens the same form.
+      var panelModeBtn = document.getElementById("panel-mode-btn");
+      var panelModeValue = document.getElementById("panel-mode-value");
       var modeEditBtn = document.getElementById("mode-edit-btn");
       var modeForm = document.getElementById("mode-form");
       var modeSelect = document.getElementById("mode-select");
@@ -1208,7 +992,7 @@ _HTML_SHELL = """<!doctype html>
 
       // Recolor the mark amber on canvas once (offline, no network request)
       // so the browser tab itself signals a waiting approval, same as the
-      // "(N)" title prefix and the ALERT pill below.
+      // "(N)" title prefix and the guard pill below.
       var faviconDefaultHref = favicon.href;
       var faviconAlertHref = null;
       var lastPendingCountForFavicon = 0;
@@ -1241,18 +1025,47 @@ _HTML_SHELL = """<!doctype html>
       }
 
       var guardStatus = document.getElementById("guard-status");
-      var guardPip = document.getElementById("guard-pip");
       var guardLabel = document.getElementById("guard-label");
-      // The guard-dog status pill: calm ("ON GUARD") while nothing is
-      // waiting on a human, flips to "ALERT" the moment the pending queue
-      // is non-empty - the same signal driving document.title's "(N)" below.
-      function updateGuardStatus(pendingCount) {
-        var alertMode = pendingCount > 0;
-        guardStatus.className = "status-pill" + (alertMode ? " alert" : " ok");
-        guardPip.textContent = alertMode ? "⚠" : "●";
-        guardLabel.textContent = alertMode ? "ALERT" : "ON GUARD";
-        updateFavicon(pendingCount);
-        announce(alertMode ? "ALERT: " + pendingCount + " pending approval(s)." : "ON GUARD. Nothing pending.");
+      var waitingCount = null;
+      var currentEnforcement = "enforce";
+      var lastGuardText = null;
+      // One guard state for the whole header. A broken connection outranks
+      // everything (nothing below it can be trusted to be current), then
+      // approvals waiting, then the enforcement dial: "On guard" is only ever
+      // claimed while Doberman is actually enforcing.
+      function renderGuard() {
+        var text, state;
+        if (conn.health === "unauthorized" || conn.health === "down") {
+          text = "Disconnected"; state = "err";
+        } else if (conn.feed === "dropped" || pendingStale) {
+          text = "Reconnecting"; state = "err";
+        } else if (conn.health !== "ok" || conn.feed !== "open" || waitingCount === null) {
+          text = "Connecting"; state = "";
+        } else if (waitingCount > 0) {
+          text = waitingCount + " waiting"; state = "alert";
+        } else if (currentEnforcement === "off") {
+          text = "Not guarding"; state = "err";
+        } else if (currentEnforcement === "monitor") {
+          text = "Monitoring only"; state = "warn";
+        } else {
+          text = "On guard"; state = "ok";
+        }
+        guardStatus.className = "status-pill" + (state ? " " + state : "");
+        guardLabel.textContent = text;
+        if (text !== lastGuardText) {
+          lastGuardText = text;
+          // renderConnection announces the connection states itself.
+          if (state === "alert") {
+            announce(waitingCount + (waitingCount === 1 ? " approval" : " approvals") + " waiting on you.");
+          } else if (state === "ok" || state === "warn" || text === "Not guarding") {
+            announce(text + ". Nothing waiting on you.");
+          }
+        }
+      }
+      function updateGuardStatus(count) {
+        waitingCount = count;
+        updateFavicon(count);
+        renderGuard();
       }
 
       function checkHealth() {
@@ -1284,10 +1097,10 @@ _HTML_SHELL = """<!doctype html>
           });
       }
 
-      // The chip reflects BOTH signals: the health poll (server reachable, token
+      // The guard pill and the note under the header reflect BOTH signals: the health poll (server reachable, token
       // accepted) and the live feed (SSE open). A 10 s health tick must never
       // paint "connected" over a dropped feed, and a state that hasn't changed
-      // must not re-announce - so one renderer owns the chip and the announcer.
+      // must not re-announce - so one renderer owns the note and the announcer.
       var conn = { health: "unknown", feed: "unknown" };
       // Round 9: the connection text's OWN last-announced value, tracked
       // separately from announce()'s shared `lastAnnounced` - a health poll
@@ -1300,27 +1113,28 @@ _HTML_SHELL = """<!doctype html>
         var text, ok;
         if (conn.health === "unauthorized") {
           ok = false;
-          text = "not authorized - reopen the link printed by doberman dash " +
+          text = "not authorized: reopen the link printed by doberman dash " +
             "(the token lives only in the tab that opened it)";
         } else if (conn.health === "down") {
-          ok = false; text = "not connected";
+          ok = false; text = "not connected. Is doberman dash still running?";
         } else if (conn.feed === "dropped") {
-          ok = false; text = "feed dropped - reconnecting";
+          ok = false; text = "feed dropped, reconnecting. New decisions may be missing until it is back.";
         } else if (conn.health === "ok" && conn.feed === "open") {
           ok = true; text = "connected";
         } else {
           ok = false; text = "connecting";
         }
-        dot.className = ok ? "dot ok" : "dot err";
-        label.textContent = text;
+        connNoteEl.hidden = ok || text === "connecting";
+        connNoteEl.textContent = connNoteEl.hidden ? "" : "Dashboard " + text;
+        renderGuard();
         if (text !== lastConnectionText) {
           lastConnectionText = text;
-          announce("Dashboard " + text + ".");
+          announce("Dashboard " + text + (/[.)]$/.test(text) ? "" : "."));
         }
       }
       checkHealth();
       // Health is also polled on an interval (not just at load) so a server
-      // that goes away mid-session is reflected in the status chip instead
+      // that goes away mid-session is reflected in the guard pill instead
       // of it freezing on a stale "connected".
       var HEALTH_POLL_MS = 10000;
       setInterval(checkHealth, HEALTH_POLL_MS);
@@ -1338,47 +1152,15 @@ _HTML_SHELL = """<!doctype html>
 
       function renderStats(s) {
         // Every piece is built via textContent, never innerHTML - mirrors
-        // the feed/pending-card discipline below. Three labeled groups
-        // (round 5) instead of one run-on line of spans: decisions (total +
-        // taint events), verdicts (the three badges + a recent window when
-        // it says something new), top reasons. `asOf` is appended directly
-        // to statsEl, outside any group, so the mobile fold below can hide
-        // the decisions/top-reasons groups while still keeping it visible.
+        // the feed/pending-card discipline below. These are the "Totals"
+        // behind the footer's disclosure: every count carries its window.
         statsEl.textContent = "";
         // Keep the caller's own count fresh for `manualRefresh`'s "Refreshed -
         // N decisions, M pending" announcement (round 8) - the only other
         // place that number lives is this closure.
         lastTotalDecisions = s.total_decisions;
 
-        // The one number that earns a second look (round 8): the pending
-        // count while something needs a human, else the recent-window BLOCK
-        // count - --fs-4, ahead of every other badge/count on the card (see
-        // .focal-number). `lastPendingCountForFavicon` is the same pending
-        // count the guard pill/favicon already track, reused rather than
-        // threading a new value through from renderPending.
-        var focalGroup = document.createElement("div");
-        focalGroup.className = "stat-group";
-        focalGroup.id = "stats-focal";
-        var focalLabel = document.createElement("span");
-        focalLabel.className = "stat-label";
-        var focalNumber = document.createElement("span");
-        focalNumber.className = "focal-number";
-        if (lastPendingCountForFavicon > 0) {
-          focalLabel.textContent = "pending";
-          focalNumber.textContent = String(lastPendingCountForFavicon);
-        } else {
-          var recentBlockCount = (s.recent_verdict_counts && s.recent_verdict_counts.BLOCK) || 0;
-          focalLabel.textContent = "recent BLOCK";
-          focalNumber.textContent = String(recentBlockCount);
-        }
-        focalGroup.appendChild(focalLabel);
-        focalGroup.appendChild(focalNumber);
-        statsEl.appendChild(focalGroup);
-
-        // Every count below is all-time (build_stats has no window over the
-        // whole log except `recent_verdict_counts`) - labeled explicitly so
-        // no two numbers on the card can be confused for one another.
-        var decisionsGroup = makeStatGroup("stats-decisions", "decisions");
+        var decisionsGroup = makeStatGroup("stats-decisions", "decisions (all time)");
         var totalCount = document.createElement("span");
         totalCount.className = "count";
         totalCount.textContent = String(s.total_decisions);
@@ -1401,10 +1183,12 @@ _HTML_SHELL = """<!doctype html>
         // separately from the three real verdicts above (build_stats splits
         // them out) - folding them in would make "BLOCK: N" read as "N
         // things were blocked" when some of them never were.
-        var ambientBadge = document.createElement("span");
-        ambientBadge.className = AMBIENT_BADGE_CLASS;
-        ambientBadge.textContent = AMBIENT_ALERT_LABEL + ": " + (s.ambient_alert_total || 0);
-        verdictsGroup.appendChild(ambientBadge);
+        if (s.ambient_alert_total) {
+          var ambientBadge = document.createElement("span");
+          ambientBadge.className = AMBIENT_BADGE_CLASS;
+          ambientBadge.textContent = AMBIENT_ALERT_LABEL + ": " + s.ambient_alert_total;
+          verdictsGroup.appendChild(ambientBadge);
+        }
         var totalDecisions = s.total_decisions != null ? s.total_decisions : s.total;
         // The recent line only earns its place when it says something the
         // all-time badges above it don't (a window smaller than the log).
@@ -1414,7 +1198,9 @@ _HTML_SHELL = """<!doctype html>
           var recentParts = ["PASS", "AUTH", "BLOCK"].map(function (verdict) {
             return verdict + " " + (s.recent_verdict_counts[verdict] || 0);
           });
-          recentParts.push(AMBIENT_ALERT_LABEL + " " + (s.recent_ambient_alert_count || 0));
+          if (s.recent_ambient_alert_count) {
+            recentParts.push(AMBIENT_ALERT_LABEL + " " + s.recent_ambient_alert_count);
+          }
           recent.textContent = "recent " + s.recent_window + ": " + recentParts.join(" / ");
           verdictsGroup.appendChild(recent);
         }
@@ -1433,12 +1219,14 @@ _HTML_SHELL = """<!doctype html>
           statsEl.appendChild(reasonsGroup);
         }
 
-        modeBadge.textContent = "mode: " + s.mode;
+        modeBadge.textContent = s.mode;
         var enforcementWord = ENFORCEMENT_WORD[s.enforcement] || s.enforcement;
-        enforcementBadge.textContent = "enforcement: " + enforcementWord;
+        enforcementBadge.textContent = enforcementWord;
         enforcementBadge.title = ENFORCEMENT_TITLE[s.enforcement] || "";
         enforcementBadge.className = ENFORCEMENT_BADGE_CLASS[s.enforcement] || "badge badge-neutral";
-        postureBadge.textContent = "posture: " + s.mode + " · " + enforcementWord;
+        panelModeValue.textContent = s.mode + ", " + enforcementWord;
+        currentEnforcement = s.enforcement;
+        renderGuard();
         currentModeName = s.mode;
         // Keep the (closed) mode selector's value in sync with reality - but
         // never while the user has the form open with an in-progress choice,
@@ -1453,14 +1241,11 @@ _HTML_SHELL = """<!doctype html>
 
         // A visible freshness signal: when THIS browser last successfully
         // refreshed, not a server timestamp - stats.py computes no such field.
-        var asOf = document.createElement("span");
-        asOf.className = "detail";
         var now = new Date();
         // "(local)" - this is the viewer's own wall clock, not the server's
         // and not UTC; never let it read as an unlabeled clock of unknown zone.
-        asOf.textContent = "updated " +
+        statsUpdatedEl.textContent = "updated " +
           pad2(now.getHours()) + ":" + pad2(now.getMinutes()) + ":" + pad2(now.getSeconds()) + " (local)";
-        statsEl.appendChild(asOf);
       }
 
       // Stats refresh on an interval, not just at page load - otherwise the
@@ -1474,20 +1259,22 @@ _HTML_SHELL = """<!doctype html>
           })
           .then(renderStats)
           .catch(function () {
-            statsEl.textContent = "";
-            var msg = document.createElement("span");
-            msg.textContent = "stats unavailable - ";
-            statsEl.appendChild(msg);
+            statsUpdatedEl.textContent = "couldn't refresh the totals ";
             var retryBtn = document.createElement("button");
             retryBtn.type = "button";
             retryBtn.className = "retry-link";
             retryBtn.textContent = "retry";
             retryBtn.addEventListener("click", refreshStats);
-            statsEl.appendChild(retryBtn);
+            statsUpdatedEl.appendChild(retryBtn);
           });
       }
       refreshStats();
       setInterval(refreshStats, STATS_REFRESH_MS);
+      var totalsBtn = document.getElementById("totals-btn");
+      totalsBtn.addEventListener("click", function () {
+        statsEl.hidden = !statsEl.hidden;
+        totalsBtn.setAttribute("aria-expanded", statsEl.hidden ? "false" : "true");
+      });
       // The counters follow the feed: a new row re-fetches the stats right away
       // (trailing-debounced, so a backfill burst on connect costs one request)
       // instead of lagging up to STATS_REFRESH_MS behind the list.
@@ -1524,6 +1311,7 @@ _HTML_SHELL = """<!doctype html>
           // No modes loaded -> leave the selector empty and the edit button
           // inert rather than let the user submit a change we can't populate.
           modeEditBtn.disabled = true;
+          panelModeBtn.disabled = true;
         });
 
       // Raise (a stricter mode = a later position in modesOrder) is always
@@ -1598,7 +1386,7 @@ _HTML_SHELL = """<!doctype html>
       function modeHintText() {
         var text = modeConsequenceText();
         if (pendingModeChange()) {
-          text += (text ? " " : "") + "Unsaved change - Save or Cancel.";
+          text += (text ? (/\\.$/.test(text) ? " " : ". ") : "") + "Unsaved change - Save or Cancel.";
         }
         return text;
       }
@@ -1631,33 +1419,32 @@ _HTML_SHELL = """<!doctype html>
       }
       modeSelect.addEventListener("change", updateModeHint);
 
-      // >=640px: anchor the popover under #mode-edit-btn, right-aligned to it.
-      // <=640px: the CSS media query below switches it back to a full-width
-      // band, so no inline position is needed there.
-      function positionModeForm() {
+      // >=641px: left-align a popover under its trigger, clamped to 8px from
+      // both viewport edges. <=640px: the CSS makes it a bottom sheet, so no
+      // inline position may be left over.
+      function anchorPopover(panel, trigger) {
         if (window.matchMedia && window.matchMedia("(max-width: 640px)").matches) {
-          modeForm.style.top = "";
-          modeForm.style.right = "";
+          panel.style.top = "";
+          panel.style.left = "";
+          panel.style.right = "";
           return;
         }
-        // The trigger may have been scrolled out of view (a long feed): bring
-        // it back first, then anchor - and never place the popover above the
-        // viewport's top edge whatever the rect says.
-        if (modeEditBtn.scrollIntoView) { modeEditBtn.scrollIntoView({ block: "nearest" }); }
-        var rect = modeEditBtn.getBoundingClientRect();
-        modeForm.style.top = Math.max(8, rect.bottom + 8) + "px";
-        modeForm.style.right = Math.max(8, window.innerWidth - rect.right) + "px";
+        var rect = trigger.getBoundingClientRect();
+        var maxLeft = document.documentElement.clientWidth - panel.offsetWidth - 8;
+        var left = Math.max(8, Math.min(rect.left, maxLeft));
+        panel.style.top = Math.max(8, rect.bottom + 8) + "px";
+        panel.style.left = left + "px";
+        panel.style.right = "auto";
+        panel.style.setProperty("--tail-left", (rect.left + rect.width / 2 - left - 7) + "px");
       }
+      function positionModeForm() { anchorPopover(modeForm, modeEditBtn); }
       // Keep the popover anchored while it is open (resize, scroll).
       window.addEventListener("resize", function () { if (!modeForm.hidden) { positionModeForm(); } });
       window.addEventListener("scroll", function () { if (!modeForm.hidden) { positionModeForm(); } }, { passive: true });
 
       var mainEl = document.querySelector("main");
-      // NOT the whole <header> - #mode-edit-btn (the popover's own trigger,
-      // needed to close it by clicking it again) lives inside the header's
-      // "posture" group alongside the mode/enforcement badges, so only the
-      // OTHER two header groups (brand+status+guard, theme+shortcuts) go
-      // inert; that group stays fully interactive throughout.
+      // NOT the whole <header>: #mode-edit-btn closes the form it opened, so
+      // its group stays interactive while the other two go inert.
       var topbarRow1El = document.querySelector(".topbar-row1");
       var topbarUtilityGroupEl = document.getElementById("topbar-utility-group");
       var modeScrim = document.getElementById("mode-scrim");
@@ -1679,6 +1466,8 @@ _HTML_SHELL = """<!doctype html>
       }
 
       function openModeForm() {
+        closeShortcuts();
+        closeSettings();
         modeEditing = true;
         modeErrorEl.textContent = "";
         modeSuccessEl.textContent = "";
@@ -1722,7 +1511,8 @@ _HTML_SHELL = """<!doctype html>
           modeSelect.value = currentModeName;
         }
         modeEditBtn.setAttribute("aria-expanded", "false");
-        if (wasOpen) { modeEditBtn.focus(); }
+        // At <=640px the form was opened from the settings sheet.
+        if (wasOpen) { (modeEditBtn.offsetParent ? modeEditBtn : settingsBtn).focus(); }
       }
 
       // One dismiss semantics for the popover: Escape (see the shared keydown
@@ -1753,6 +1543,11 @@ _HTML_SHELL = """<!doctype html>
         if (modeForm.hidden) { openModeForm(); } else { closeModeForm(); }
       });
       modeCancelBtn.addEventListener("click", closeModeForm);
+      panelModeBtn.addEventListener("click", function (e) {
+        // The light-dismiss listener below would close the form in the same click.
+        e.stopPropagation();
+        openModeForm();
+      });
 
       // Light dismiss: a click outside the open popover attempts to close it,
       // same as Escape (attemptCloseModeForm handles the "pending change"
@@ -1762,7 +1557,7 @@ _HTML_SHELL = """<!doctype html>
       // otherwise drop focus to <body> with nothing announced).
       document.addEventListener("click", function (e) {
         if (modeForm.hidden) { return; }
-        if (modeForm.contains(e.target) || e.target === modeEditBtn) { return; }
+        if (modeForm.contains(e.target) || modeEditBtn.contains(e.target)) { return; }
         var closed = attemptCloseModeForm();
         if (!closed) { modeSelect.focus(); }
       });
@@ -1813,7 +1608,7 @@ _HTML_SHELL = """<!doctype html>
         }).then(function (result) {
           modeSaveBtn.disabled = false;
           if (result.ok) {
-            modeBadge.textContent = "mode: " + result.data.mode;
+            modeBadge.textContent = result.data.mode;
             refreshStats();
             // Confirm inline before closing, so a raise (frictionless, no
             // code) still gets the same visible acknowledgment as a gated
@@ -1879,56 +1674,31 @@ _HTML_SHELL = """<!doctype html>
         return m + ":" + (s < 10 ? "0" : "") + s;
       }
       function formatCountdown(msRemaining) {
-        return "answerable here for " + formatRemainingClock(msRemaining) +
-          ", then it moves to your terminal";
+        return "answer within " + formatRemainingClock(msRemaining);
       }
 
       function tickCountdowns() {
         var now = Date.now();
-        pendingList.querySelectorAll(".countdown[data-deadline]").forEach(function (node) {
-          var remaining = Number(node.dataset.deadline) - now;
+        Array.from(pendingCards.values()).forEach(function (card) {
+          if (card.deadlineMs === null || card.expired) { return; }
+          var remaining = card.deadlineMs - now;
           if (remaining > 0) {
-            node.textContent = formatCountdown(remaining);
-            return;
+            card.countdownEl.textContent = formatCountdown(remaining);
+            card.privacyCountdownEl.textContent = formatRemainingClock(remaining);
+          } else if (!card.busy) {
+            expireCard(card);
           }
-          // Past the dashboard's authority horizon the challenge has fallen
-          // through to the terminal/GUI channel: say so and stop offering
-          // buttons that would only 409. The next poll removes the card.
-          node.textContent = "moved to your terminal - answer it there";
-          // Announce the crossing exactly once per card (this tick re-runs
-          // every second for as long as the card is still on screen) - a
-          // per-node flag, not the shared announce() dedupe alone, since two
-          // different cards crossing moments apart would otherwise share
-          // the identical message and the second would be silently dropped.
-          if (!node.dataset.horizonAnnounced) {
-            node.dataset.horizonAnnounced = "1";
-            announce("Approval moved to your terminal.");
-          }
-          var expiredCard = node.closest("li");
-          if (expiredCard) {
-            expiredCard.querySelectorAll("button.approve, button.deny").forEach(function (b) {
-              b.disabled = true;
-            });
-          }
-        });
-        // Round 9: the privacy note's own short "M:SS" readout - same
-        // deadline as the header countdown above, just without its full
-        // sentence (the privacy note supplies its own surrounding words -
-        // see the pending-card builder below).
-        pendingList.querySelectorAll(".privacy-countdown[data-deadline]").forEach(function (node) {
-          var remaining = Number(node.dataset.deadline) - now;
-          node.textContent = remaining > 0 ? formatRemainingClock(remaining) : "0:00";
         });
       }
       setInterval(tickCountdowns, 1000);
 
-      function resolveApproval(id, decision, totpCode, card, buttons) {
-        buttons.forEach(function (b) { b.disabled = true; });
-        var errorEl = card.querySelector(".row-error");
-        if (errorEl) { errorEl.textContent = ""; }
+      function resolveApproval(card, decision, totpCode) {
+        card.busy = true;
+        syncCardButtons(card);
+        card.errorEl.textContent = "";
         var body = { decision: decision };
         if (totpCode) { body.totp_code = totpCode; }
-        fetch("/api/resolve/" + encodeURIComponent(id), {
+        fetch("/api/resolve/" + encodeURIComponent(card.row.id), {
           method: "POST",
           headers: {
             "Authorization": "Bearer " + token,
@@ -1938,15 +1708,17 @@ _HTML_SHELL = """<!doctype html>
         }).then(function (res) {
           if (res.ok) {
             // Say what happened before the card goes: a screen-reader user
-            // otherwise only hears the next poll's "Nothing pending".
+            // otherwise only hears the next poll's "Nothing waiting on you".
+            card.done = true;
             var done = document.createElement("div");
             done.className = "row-done";
             done.textContent = decision === "approved"
               ? "Approved - released to the agent."
               : "Denied - the action was blocked.";
-            card.appendChild(done);
+            card.li.appendChild(done);
             announce(done.textContent);
-            setTimeout(function () { card.remove(); lastPendingKey = null; }, 1500);
+            syncWaiting();
+            setTimeout(function () { removeCard(card); }, 1500);
             return null;
           }
           return res.json().catch(function () { return {}; }).then(function (data) {
@@ -1954,137 +1726,218 @@ _HTML_SHELL = """<!doctype html>
           });
         }).catch(function (err) {
           // Already resolved/expired elsewhere, a validation error, or a
-          // network hiccup - all of these must leave the card usable again,
-          // not just fail silently (the old empty catch here).
-          buttons.forEach(function (b) { b.disabled = false; });
-          if (errorEl) {
-            errorEl.textContent = (err && err.message) || "couldn't resolve - try again";
-          }
+          // network hiccup - the card becomes usable again unless something
+          // else (its deadline, a failed refresh) still disables it.
+          card.busy = false;
+          syncCardButtons(card);
+          card.errorEl.textContent = (err && err.message) || "couldn't resolve - try again";
           refreshPending();
         });
       }
 
-      // Shared by the feed's detail line and the pending card's reason line:
-      // each code is its own span (not one joined string) so it can carry a
-      // title="..." gloss from REASON_DESCRIPTIONS - the same dict
-      // doberman.explain.template_explanation uses server-side. A code
-      // missing from the dict just skips the title. No per-code toggle
-      // button any more (round 5 - see buildGlossList below for how
-      // keyboard/touch users reach the same text, since title="..." only
-      // ever shows on :hover).
-      function appendReasonCodeSpans(container, codes, separator) {
-        codes.forEach(function (code, i) {
-          if (i > 0) { container.appendChild(document.createTextNode(separator)); }
-          var codeSpan = document.createElement("span");
-          codeSpan.className = "reason-code";
-          codeSpan.textContent = code;
-          var gloss = REASON_DESCRIPTIONS[code];
-          if (gloss) { codeSpan.title = gloss; }
-          container.appendChild(codeSpan);
-        });
-      }
-
-      // The keyboard/touch path to the same text a title="..." only ever
-      // shows on hover: one muted <ul>, "code - gloss" per line. A feed row
-      // with an explanation already expands by click/tap/Enter/Space (see
-      // toggleActiveFeedExplanation) - expanding it reveals this list, so
-      // that's the row's "one gloss toggle at most", not a separate button.
-      // Pending cards are never collapsed, so they just render it always.
-      // Returns null when no code in `codes` has a gloss (nothing to show).
+      // The keyboard/touch path to what a code means: one "code - meaning"
+      // line per code. A code with no known meaning still gets its own line.
       function buildGlossList(codes) {
-        var withGloss = (codes || []).filter(function (code) {
-          return Boolean(REASON_DESCRIPTIONS[code]);
-        });
-        if (!withGloss.length) { return null; }
+        if (!codes || !codes.length) { return null; }
         var list = document.createElement("ul");
         list.className = "gloss-list";
-        withGloss.forEach(function (code) {
+        codes.forEach(function (code) {
           var item = document.createElement("li");
-          item.textContent = code + " - " + REASON_DESCRIPTIONS[code];
+          item.textContent = REASON_DESCRIPTIONS[code]
+            ? code + " - " + REASON_DESCRIPTIONS[code]
+            : code;
           list.appendChild(item);
         });
         return list;
       }
 
-      var lastPendingKey = null;
+      function makeEl(tag, className, text) {
+        var el = document.createElement(tag);
+        el.className = className;
+        if (text) { el.textContent = text; }
+        return el;
+      }
+
+      // A session is named by the first 8 characters of its id, everywhere on
+      // the page; the full id never reaches the DOM. Two loaded ids that start
+      // alike get a start..end form, so one label never names two sessions.
+      var sessionLabels = new Map();
+      function sessionLabel(id) {
+        if (!id) { return "No session id"; }
+        if (!sessionLabels.has(id)) {
+          var used = Array.from(sessionLabels.values());
+          var short = id.slice(0, 8);
+          if (used.indexOf(short) !== -1) { short = id.slice(0, 4) + ".." + id.slice(-4); }
+          sessionLabels.set(id, short);
+        }
+        return sessionLabels.get(id);
+      }
+
+      // What answering HERE takes. Only the code tiers ask the dashboard for
+      // more than the two-step confirm; an unknown tier claims nothing.
+      var TIER_ASKS = {
+        soft_confirm: "asks for: your confirmation",
+        local_auth: "asks for: your confirmation",
+        two_factor: "asks for: 6-digit code",
+        role_elevation: "asks for: 6-digit code (temporary extra access)"
+      };
+
+      // One entry per card on screen, keyed by approval id. A queued approval
+      // is immutable once written, so cards are only ever added or removed,
+      // never rebuilt: a rebuild would wipe a half-typed code or an armed
+      // button. `busy`, `stale`, `expired` and `done` are independent reasons
+      // to disable a card, so clearing one can never undo another.
+      var pendingCards = new Map();
+      var pendingStale = false;
+
+      function isAnswerable(card) {
+        return !(card.busy || card.stale || card.expired || card.done);
+      }
+      function syncCardButtons(card) {
+        card.approveBtn.disabled = card.denyBtn.disabled = !isAnswerable(card);
+        card.copyBtn.disabled = card.stale;
+      }
+      function firstAnswerableCard() {
+        return Array.from(pendingCards.values()).filter(isAnswerable)[0] || null;
+      }
+      function waitingCards() {
+        return Array.from(pendingCards.values()).filter(function (card) {
+          return !card.expired && !card.done;
+        });
+      }
+
+      function syncWaiting() {
+        var waiting = waitingCards().length;
+        document.title = (waiting ? "(" + waiting + ") " : "") + DASH_BASE_TITLE;
+        updateGuardStatus(waiting);
+        renderSessionsSoon();
+      }
+
+      function removeCard(card) {
+        var hadFocus = card.li.contains(document.activeElement);
+        card.li.remove();
+        pendingCards.delete(card.row.id);
+        if (hadFocus) { document.getElementById("pending-heading").focus(); }
+        syncWaiting();
+      }
+
+      // Past the dashboard's own horizon the challenge has moved to the
+      // terminal/GUI channel: one quiet line, below anything still answerable.
+      function expireCard(card) {
+        if (card.expired) { return; }
+        var hadFocus = card.li.contains(document.activeElement);
+        card.expired = true;
+        syncCardButtons(card);
+        card.li.classList.add("expired");
+        pendingList.appendChild(card.li);
+        if (hadFocus) { document.getElementById("pending-heading").focus(); }
+        announce("Approval moved to your terminal: " + (card.row.explanation || card.row.action_type));
+        syncWaiting();
+      }
+
+      var TRIFECTA_CODES = ["lethal_trifecta", "correlated_trifecta"];
+      var CARD_CONTEXT_ROWS = 4;
+      // A trifecta verdict is about a sequence, so its card lists the loaded
+      // rows of the same session that could be part of it. The API does not
+      // say which ones were, so the heading does not claim that they were.
+      function renderCardContext(card) {
+        if (!card.contextEl) { return; }
+        var before = Date.parse(card.row.created_at);
+        var earlier = feedEntries.filter(function (entry) {
+          return entry.session === card.row.session_id && !(entry.time > before) &&
+            (entry.verdict !== "PASS" || entry.row.action_type === "network_request") &&
+            !(entry.row.reason_codes || []).some(function (code) { return TRIFECTA_CODES.indexOf(code) !== -1; });
+        }).slice(-CARD_CONTEXT_ROWS);
+        card.contextEl.hidden = !earlier.length;
+        card.contextEl.textContent = "";
+        if (!earlier.length) { return; }
+        card.contextEl.appendChild(makeEl("div", "", "Earlier in this session"));
+        var list = document.createElement("ul");
+        earlier.forEach(function (entry) {
+          var item = document.createElement("li");
+          item.appendChild(makeEl("span", verdictBadgeClass(entry.row), displayVerdict(entry.row)));
+          item.appendChild(makeEl("span", "", rowHeadline(entry.row) + ", " + formatRelativeAge(entry.row.ts)));
+          list.appendChild(item);
+        });
+        card.contextEl.appendChild(list);
+      }
 
       function renderPending(rows) {
-        // A queued approval is IMMUTABLE once written (id / tier / risk / reason
-        // codes are fixed at write time and `/api/pending` re-serializes the same
-        // allow-list), so only the SET can change - a row arrives or it leaves.
-        // Rebuilding an unchanged set on every poll destroyed and recreated the
-        // TOTP <input>, throwing away focus and any digits already typed. At a 2s
-        // poll that makes a 6-digit code effectively impossible to enter, and the
-        // approval TTL is only 120s. Skip the rebuild when the id set is identical.
-        var key = rows.map(function (row) { return row.id; }).join(",");
-        if (key === lastPendingKey) { return; }
-        lastPendingKey = key;
-
         // The empty state is CSS-only (`#pending-list:not(:empty) ~
-        // #pending-empty`) - clearing to no children is enough to reveal it.
-        pendingList.textContent = "";
+        // #pending-empty`) - a list with no children is enough to reveal it.
+        var listed = new Set(rows.map(function (row) { return row.id; }));
+        Array.from(pendingCards.values()).forEach(function (card) {
+          // A resolving card stays until its own request settles.
+          if (!listed.has(card.row.id) && !card.busy) { removeCard(card); }
+        });
         rows.forEach(function (row) {
+          if (pendingCards.has(row.id)) { return; }
+          var card = buildPendingCard(row);
+          pendingCards.set(row.id, card);
+          pendingList.insertBefore(card.li, pendingList.querySelector("li.expired"));
+          renderCardContext(card);
+        });
+        tickCountdowns();
+        syncWaiting();
+      }
+
+      function buildPendingCard(row) {
           var li = document.createElement("li");
+          var card = {
+            row: row, li: li, deadlineMs: pendingDeadlineMs(row),
+            busy: false, stale: false, expired: false, done: false
+          };
 
           var header = document.createElement("div");
           header.className = "row-header";
+          header.appendChild(makeEl("span", VERDICT_BADGE_CLASS.AUTH, "AUTH"));
 
           var riskBadge = document.createElement("span");
           riskBadge.className = RISK_BADGE_CLASS[row.risk] || "badge badge-neutral";
           riskBadge.textContent = "RISK: " + (row.risk || "-").toUpperCase();
           header.appendChild(riskBadge);
 
-          var summary = document.createElement("span");
-          summary.className = "detail";
           // textContent only - every field is row-derived and must render
           // literally, never as markup (mirrors the feed's discipline).
-          summary.textContent = row.action_type +
-            " " + (row.target_path_class || "no target") + " (tier: " + row.tier + ")";
+          header.appendChild(makeEl("span", "detail session", sessionLabel(row.session_id)));
+          var summary = document.createElement("span");
+          summary.className = "detail";
+          summary.textContent = [
+            row.action_type + (row.target_path_class ? " " + row.target_path_class : ""),
+            TIER_ASKS[row.tier]
+          ].filter(Boolean).join(", ");
           header.appendChild(summary);
 
-          // Promoted out of the grey detail style below (see .countdown) -
-          // this is the moment the card exists to communicate.
           var countdown = document.createElement("span");
           countdown.className = "countdown";
-          var deadlineMs = pendingDeadlineMs(row);
-          if (deadlineMs !== null) {
-            countdown.dataset.deadline = String(deadlineMs);
-          } else {
+          if (card.deadlineMs === null) {
             countdown.textContent = "moves to your terminal if unanswered here";
           }
           header.appendChild(countdown);
+          card.countdownEl = countdown;
           li.appendChild(header);
 
-          // Sentence first (primary), codes second (secondary, muted mono,
-          // glossed) - same hierarchy as the feed's now-primary explanation.
+          // Sentence first (primary), codes second.
           var explanation = document.createElement("div");
           explanation.className = "row-explanation";
           explanation.textContent = row.explanation || "";
           li.appendChild(explanation);
 
-          var reasons = document.createElement("div");
-          reasons.className = "reason-line";
-          if (row.reason_codes && row.reason_codes.length) {
-            appendReasonCodeSpans(reasons, row.reason_codes, ", ");
-          } else {
-            reasons.appendChild(document.createTextNode("no reason codes recorded"));
-          }
-          li.appendChild(reasons);
+          li.appendChild(buildGlossList(row.reason_codes) ||
+            makeEl("div", "gloss-list", "no reason codes recorded"));
 
-          // Pending cards are never collapsed, so the gloss list (see
-          // buildGlossList) just renders always-visible here - there's
-          // nothing to expand into.
-          var pendingGlossList = buildGlossList(row.reason_codes);
-          if (pendingGlossList) { li.appendChild(pendingGlossList); }
+          if ((row.reason_codes || []).some(function (code) { return TRIFECTA_CODES.indexOf(code) !== -1; }) &&
+              row.session_id) {
+            card.contextEl = makeEl("div", "card-context");
+            card.contextEl.hidden = true;
+            li.appendChild(card.contextEl);
+          }
 
           // The card says what it deliberately does NOT show: only a
           // redacted class/summary ever reaches this screen, never the raw
-          // command. Round 9: `d` DENIES the action outright (it does not
-          // send it anywhere) - the old wording claiming the Deny key
-          // reviews it there was simply false. Reading the raw command means
-          // doing nothing: leaving the card alone until the same 90s horizon
-          // the header countdown already tracks falls through it to the
-          // terminal.
+          // command. `d` DENIES the action outright, so reading the raw
+          // command means leaving the card alone until it falls through to
+          // the terminal.
           var privacyNote = document.createElement("div");
           privacyNote.className = "privacy-note";
           privacyNote.appendChild(document.createTextNode(
@@ -2092,12 +1945,8 @@ _HTML_SHELL = """<!doctype html>
             "deciding, leave this card alone - it moves there in "));
           var privacyCountdown = document.createElement("span");
           privacyCountdown.className = "privacy-countdown";
-          if (deadlineMs !== null) {
-            privacyCountdown.dataset.deadline = String(deadlineMs);
-            privacyCountdown.textContent = formatRemainingClock(deadlineMs - Date.now());
-          } else {
-            privacyCountdown.textContent = "a moment";
-          }
+          privacyCountdown.textContent = "a moment";
+          card.privacyCountdownEl = privacyCountdown;
           privacyNote.appendChild(privacyCountdown);
           privacyNote.appendChild(document.createTextNode("."));
           li.appendChild(privacyNote);
@@ -2125,6 +1974,7 @@ _HTML_SHELL = """<!doctype html>
             li.appendChild(totpInput);
           }
 
+          var actions = makeEl("div", "card-actions");
           var approveBtn = document.createElement("button");
           approveBtn.type = "button";
           approveBtn.className = "approve";
@@ -2135,8 +1985,7 @@ _HTML_SHELL = """<!doctype html>
               clearInterval(armTimer);
               approveBtn.dataset.armed = "";
               approveBtn.textContent = "Approve";
-              resolveApproval(row.id, "approved", totpInput ? totpInput.value : null, li,
-                [approveBtn, denyBtn]);
+              resolveApproval(card, "approved", totpInput ? totpInput.value : null);
               return;
             }
             approveBtn.dataset.armed = "1";
@@ -2153,7 +2002,7 @@ _HTML_SHELL = """<!doctype html>
               approveBtn.textContent = "Confirm approve (" + remaining + ")";
             }, 1000);
           });
-          li.appendChild(approveBtn);
+          actions.appendChild(approveBtn);
 
           var denyBtn = document.createElement("button");
           denyBtn.type = "button";
@@ -2167,8 +2016,7 @@ _HTML_SHELL = """<!doctype html>
               clearInterval(denyArmTimer);
               denyBtn.dataset.armed = "";
               denyBtn.textContent = "Deny";
-              resolveApproval(row.id, "denied", totpInput ? totpInput.value : null, li,
-                [approveBtn, denyBtn]);
+              resolveApproval(card, "denied", totpInput ? totpInput.value : null);
               return;
             }
             denyBtn.dataset.armed = "1";
@@ -2185,7 +2033,7 @@ _HTML_SHELL = """<!doctype html>
               denyBtn.textContent = "Confirm deny (" + remaining + ")";
             }, 1000);
           });
-          li.appendChild(denyBtn);
+          actions.appendChild(denyBtn);
 
           var errorEl = document.createElement("div");
           errorEl.className = "row-error";
@@ -2220,23 +2068,32 @@ _HTML_SHELL = """<!doctype html>
               errorEl.textContent = "Couldn't copy - select the text instead";
             }
           });
-          li.appendChild(copyBtn);
+          actions.appendChild(copyBtn);
+          li.appendChild(actions);
           li.appendChild(errorEl);
 
-          pendingList.appendChild(li);
-        });
-        document.title = (rows.length ? "(" + rows.length + ") " : "") + DASH_BASE_TITLE;
-        updateGuardStatus(rows.length);
-        tickCountdowns();
+          // The one line an expired card collapses to (see expireCard).
+          [
+            makeEl("span", "expired-part " + VERDICT_BADGE_CLASS.AUTH, "AUTH"),
+            makeEl("span", "expired-part expired-text", row.explanation || row.action_type),
+            makeEl("span", "expired-part expired-note", "moved to your terminal - answer it there")
+          ].forEach(function (part) { li.appendChild(part); });
+
+          card.approveBtn = approveBtn;
+          card.denyBtn = denyBtn;
+          card.copyBtn = copyBtn;
+          card.errorEl = errorEl;
+          return card;
       }
 
       function markPendingStale() {
-        Array.prototype.forEach.call(pendingList.children, function (li) {
-          if (li.classList.contains("stale")) { return; }
-          li.classList.add("stale");
-          li.querySelectorAll("button.approve, button.deny, button.btn-copy").forEach(function (b) {
-            b.disabled = true;
-          });
+        pendingStale = true;
+        renderGuard();
+        pendingCards.forEach(function (card) {
+          if (card.stale) { return; }
+          card.stale = true;
+          card.li.classList.add("stale");
+          syncCardButtons(card);
           var note = document.createElement("div");
           note.className = "stale-note";
           note.textContent = "couldn't refresh - ";
@@ -2246,17 +2103,20 @@ _HTML_SHELL = """<!doctype html>
           retryBtn.textContent = "retry";
           retryBtn.addEventListener("click", refreshPending);
           note.appendChild(retryBtn);
-          li.appendChild(note);
+          card.li.appendChild(note);
         });
       }
 
+      // Undoes only what markPendingStale did: a card that is also past its
+      // deadline or mid-resolve stays disabled (see syncCardButtons).
       function clearPendingStale() {
-        Array.prototype.forEach.call(pendingList.children, function (li) {
-          li.classList.remove("stale");
-          li.querySelectorAll("button.approve, button.deny, button.btn-copy").forEach(function (b) {
-            b.disabled = false;
-          });
-          var note = li.querySelector(".stale-note");
+        pendingStale = false;
+        pendingCards.forEach(function (card) {
+          if (!card.stale) { return; }
+          card.stale = false;
+          card.li.classList.remove("stale");
+          syncCardButtons(card);
+          var note = card.li.querySelector(".stale-note");
           if (note) { note.remove(); }
         });
       }
@@ -2330,6 +2190,7 @@ _HTML_SHELL = """<!doctype html>
       }
 
       var feedEntries = [];
+      var seenRowIds = new Set();
       var activeVerdict = readStoredVerdictFilter();
       if (activeVerdict === null) { activeVerdict = DEFAULT_VERDICT_FILTER; }
       var activeQuery = "";
@@ -2340,6 +2201,7 @@ _HTML_SHELL = """<!doctype html>
         } else if (activeVerdict && entry.verdict !== activeVerdict) {
           return false;
         }
+        if (activeSession !== null && (entry.session || "") !== activeSession) { return false; }
         if (activeQuery && entry.searchText.indexOf(activeQuery) === -1) { return false; }
         return true;
       }
@@ -2349,7 +2211,7 @@ _HTML_SHELL = """<!doctype html>
       var feedNoMatchEl = document.getElementById("feed-nomatch");
       var feedNoMatchTextEl = document.getElementById("feed-nomatch-text");
       var feedClearFiltersBtn = document.getElementById("feed-clear-filters-btn");
-      var filterChips = document.querySelectorAll(".filter-chip");
+      var filterChips = document.querySelectorAll(".filter-chip-group .filter-chip");
       var feedVerdictSelect = document.getElementById("feed-verdict-select");
       var feedFilterInput = document.getElementById("feed-filter");
 
@@ -2360,7 +2222,12 @@ _HTML_SHELL = """<!doctype html>
         "No blocks or approvals yet - Doberman's watching quietly (show All to see passes)";
 
       function isDefaultFilterActive() {
-        return activeVerdict === DEFAULT_VERDICT_FILTER && !activeQuery;
+        return activeVerdict === DEFAULT_VERDICT_FILTER && !activeQuery && activeSession === null;
+      }
+
+      // A session picked while the default verdict filter hides all its rows.
+      function isQuietSession() {
+        return activeVerdict === DEFAULT_VERDICT_FILTER && !activeQuery && activeSession !== null;
       }
 
       function applyFeedFilter() {
@@ -2370,7 +2237,7 @@ _HTML_SHELL = """<!doctype html>
           entry.li.hidden = !match;
           if (match) { shown += 1; }
         });
-        var filtering = Boolean(activeVerdict || activeQuery);
+        var filtering = Boolean(activeVerdict || activeQuery) || activeSession !== null;
         feedCountEl.textContent = filtering && feedEntries.length
           ? shown + " of " + feedEntries.length + " shown"
           : "";
@@ -2385,18 +2252,179 @@ _HTML_SHELL = """<!doctype html>
         var noMatch = filtering && feedEntries.length > 0 && shown === 0;
         feedNoMatchEl.hidden = !noMatch;
         if (noMatch) {
-          // Plural copy once BOTH a verdict filter and the text query are
-          // narrowing the list (round 8) - "this filter" undersold it when
-          // two were actually stacked against the empty result.
-          var twoFiltersActive = Boolean(activeVerdict) && Boolean(activeQuery);
+          var filterCount = [activeVerdict, activeQuery, activeSession !== null].filter(Boolean).length;
           feedNoMatchTextEl.textContent = defaultActive
             ? ATTENTION_EMPTY_TEXT
-            : (twoFiltersActive ? "No decisions match these filters." : "No decisions match this filter.");
-          feedClearFiltersBtn.textContent = defaultActive ? "Show all" : "Clear filters";
+            : isQuietSession()
+              ? "No blocks or approvals in this session."
+              : (filterCount > 1 ? "No decisions match these filters." : "No decisions match this filter.");
+          feedClearFiltersBtn.textContent = defaultActive
+            ? "Show all" : (isQuietSession() ? "Show its passes" : "Clear filters");
         }
         // The roving-focus row must never point at a row the filter just hid.
         if (activeFeedEntry && activeFeedEntry.li.hidden) { setActiveFeedEntry(null); }
       }
+
+      // Sessions: a view over the rows already loaded, grouped by session id.
+      // `null` is "all sessions"; "" is the group of rows with no id.
+      var activeSession = null;
+      var MAX_SESSION_TICKS = 12;
+      var SESSIONS_SHOWN = 5;
+      var showAllSessions = false;
+      var sessionsEl = document.getElementById("sessions");
+      var sessionsListEl = document.getElementById("sessions-list");
+      var sessionsWindowEl = document.getElementById("sessions-window");
+      var sessionsAllBtn = document.getElementById("sessions-all-btn");
+      var sessionsMoreBtn = document.getElementById("sessions-more-btn");
+      var sessionSelect = document.getElementById("session-select");
+      var feedSessionChip = document.getElementById("feed-session-chip");
+      var feedSessionChipText = document.getElementById("feed-session-chip-text");
+      var sessionRows = new Map();
+      var sessionSelectSignature = "";
+      var TICK_LETTER = { PASS: "P", AUTH: "A", BLOCK: "B" };
+
+      function knownRole(role) { return role && role !== "unknown" ? role : ""; }
+
+      function collectSessions() {
+        var byKey = new Map();
+        function group(key) {
+          if (!byKey.has(key)) { byKey.set(key, { key: key, role: "", last: 0, entries: [], waiting: 0 }); }
+          return byKey.get(key);
+        }
+        feedEntries.forEach(function (entry) {
+          var session = group(entry.session || "");
+          session.entries.push(entry);
+          session.role = knownRole(entry.row.agent_role) || session.role;
+          session.last = Math.max(session.last, entry.time || 0);
+        });
+        waitingCards().forEach(function (card) {
+          var session = group(card.row.session_id || "");
+          session.waiting += 1;
+          session.last = Math.max(session.last, Date.parse(card.row.created_at) || 0);
+        });
+        return Array.from(byKey.values()).sort(function (a, b) {
+          return Math.min(b.waiting, 1) - Math.min(a.waiting, 1) || b.last - a.last;
+        });
+      }
+
+      function makeSessionRow(key) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "session-row";
+        btn.addEventListener("click", function () {
+          setSessionFilter(activeSession === key ? null : key);
+        });
+        var li = document.createElement("li");
+        li.appendChild(btn);
+        return { li: li, btn: btn };
+      }
+
+      function fillSessionRow(btn, session) {
+        btn.textContent = "";
+        btn.setAttribute("aria-pressed", activeSession === session.key ? "true" : "false");
+        var name = makeEl("span", "session-id", sessionLabel(session.key));
+        if (session.role) { name.appendChild(makeEl("span", "session-role", " " + session.role)); }
+        btn.appendChild(name);
+        btn.appendChild(makeEl("span", "session-age",
+          session.last ? formatRelativeAge(new Date(session.last).toISOString()) : "-"));
+        var ticks = makeEl("span", "session-ticks");
+        var recent = session.entries.slice(-MAX_SESSION_TICKS);
+        ticks.setAttribute("role", "img");
+        ticks.setAttribute("aria-label", recent.length
+          ? "last verdicts, oldest first: " + recent.map(function (entry) { return displayVerdict(entry.row); }).join(", ")
+          : "no decisions loaded");
+        recent.forEach(function (entry) {
+          ticks.appendChild(makeEl("span",
+            verdictBadgeClass(entry.row).replace("badge ", "tick "),
+            isAmbientAlert(entry.row) ? "!" : (TICK_LETTER[entry.verdict] || "?")));
+        });
+        btn.appendChild(ticks);
+        if (session.waiting) {
+          btn.appendChild(makeEl("span", "session-waiting", session.waiting + " waiting"));
+        }
+      }
+
+      function renderSessions() {
+        var sessions = collectSessions();
+        sessionsEl.hidden = !sessions.length;
+        sessionsWindowEl.textContent = "from the last " + feedEntries.length +
+          (feedEntries.length === 1 ? " decision" : " decisions");
+        sessionsAllBtn.setAttribute("aria-pressed", activeSession === null ? "true" : "false");
+        var shown = sessions.filter(function (session, i) {
+          return showAllSessions || i < SESSIONS_SHOWN || session.key === activeSession;
+        });
+        sessionsMoreBtn.hidden = sessions.length <= SESSIONS_SHOWN;
+        sessionsMoreBtn.textContent = showAllSessions ? "Show fewer" : "Show all " + sessions.length + " sessions";
+        // Rows are kept and refilled, and only moved when the order changed,
+        // so an arriving decision never eats a click or drops focus.
+        var focused = document.activeElement;
+        var keep = new Set(shown.map(function (session) { return session.key; }));
+        sessionRows.forEach(function (row, key) {
+          if (!keep.has(key)) { row.li.remove(); sessionRows.delete(key); }
+        });
+        shown.forEach(function (session, i) {
+          if (!sessionRows.has(session.key)) { sessionRows.set(session.key, makeSessionRow(session.key)); }
+          var row = sessionRows.get(session.key);
+          fillSessionRow(row.btn, session);
+          if (sessionsListEl.children[i] !== row.li) {
+            sessionsListEl.insertBefore(row.li, sessionsListEl.children[i] || null);
+          }
+        });
+        if (focused && focused !== document.activeElement && sessionsListEl.contains(focused)) { focused.focus(); }
+
+        // <=640px: the same choice as one native select, refilled only when an
+        // option really changed (an open picker must not be rebuilt).
+        var options = [["all", "All sessions"]].concat(sessions.map(function (session) {
+          return ["s:" + (session.key ? sessionLabel(session.key) : ""),
+            sessionLabel(session.key) + (session.role ? " " + session.role : "") +
+            (session.waiting ? ", " + session.waiting + " waiting" : "")];
+        }));
+        var signature = JSON.stringify(options);
+        if (signature !== sessionSelectSignature) {
+          sessionSelectSignature = signature;
+          sessionSelect.textContent = "";
+          options.forEach(function (option) {
+            var opt = document.createElement("option");
+            opt.value = option[0];
+            opt.textContent = option[1];
+            sessionSelect.appendChild(opt);
+          });
+        }
+        sessionSelect.value = activeSession === null
+          ? "all" : "s:" + (activeSession ? sessionLabel(activeSession) : "");
+        pendingCards.forEach(renderCardContext);
+      }
+
+      var sessionsTimer = null;
+      function renderSessionsSoon() {
+        if (sessionsTimer) { return; }
+        sessionsTimer = setTimeout(function () { sessionsTimer = null; renderSessions(); }, 50);
+      }
+
+      function setSessionFilter(key) {
+        activeSession = key;
+        feedSessionChip.hidden = key === null;
+        feedSessionChipText.textContent = key === null ? "" : (key ? "Session " : "") + sessionLabel(key);
+        applyFeedFilter();
+        renderSessions();
+      }
+
+      sessionsAllBtn.addEventListener("click", function () { setSessionFilter(null); });
+      sessionsMoreBtn.addEventListener("click", function () {
+        showAllSessions = !showAllSessions;
+        renderSessions();
+      });
+      sessionSelect.addEventListener("change", function () {
+        var chosen = collectSessions().filter(function (session) {
+          return "s:" + (session.key ? sessionLabel(session.key) : "") === sessionSelect.value;
+        })[0];
+        setSessionFilter(chosen ? chosen.key : null);
+      });
+      feedSessionChip.addEventListener("click", function () {
+        setSessionFilter(null);
+        // The chip just disappeared; focus must not fall back to <body>.
+        (sessionsAllBtn.offsetParent ? sessionsAllBtn : sessionSelect).focus();
+      });
 
       // Single source of truth for BOTH verdict controls (the desktop chip
       // group and the <=640px <select>, see #feed-verdict-select) - whichever
@@ -2417,6 +2445,7 @@ _HTML_SHELL = """<!doctype html>
       function resetFeedFilters() {
         activeQuery = "";
         feedFilterInput.value = "";
+        setSessionFilter(null);
         setVerdictFilter(DEFAULT_VERDICT_FILTER);
       }
 
@@ -2438,7 +2467,7 @@ _HTML_SHELL = """<!doctype html>
         // The default filter itself is what's showing nothing - "Show all"
         // (verdict-only, matching the copy's own promise) rather than the
         // generic reset, which would just reselect the same empty filter.
-        if (isDefaultFilterActive()) {
+        if (isDefaultFilterActive() || isQuietSession()) {
           setVerdictFilter("");
         } else {
           resetFeedFilters();
@@ -2458,21 +2487,6 @@ _HTML_SHELL = """<!doctype html>
       // initial #feed-empty copy correctly before the first row ever
       // arrives.
       setVerdictFilter(activeVerdict);
-
-      // Mobile-only "Filters" disclosure (round 7) - the text filter + the
-      // announce toggle collapse behind it at <=640px (see #feed-filters-panel
-      // above); at every other width the CSS unwraps the panel back into
-      // plain flex children regardless of this, so `hidden` here only ever
-      // has a visible effect on the width it's meant to.
-      var feedFiltersToggleBtn = document.getElementById("feed-filters-toggle-btn");
-      var feedFiltersPanel = document.getElementById("feed-filters-panel");
-      function setFeedFiltersOpen(open) {
-        feedFiltersPanel.hidden = !open;
-        feedFiltersToggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
-      }
-      feedFiltersToggleBtn.addEventListener("click", function () {
-        setFeedFiltersOpen(feedFiltersPanel.hidden);
-      });
 
       // #feed is `role="log" aria-live="off"` (round 6 - `role="log"` alone
       // implies a live region, so every arriving row was ALREADY being
@@ -2574,18 +2588,11 @@ _HTML_SHELL = """<!doctype html>
       function toggleActiveFeedExplanation() {
         if (!activeFeedEntry) { return; }
         var li = activeFeedEntry.li;
-        var fullEl = li.querySelector(".row-explanation-full");
-        var glossListEl = li.querySelector(".gloss-list");
-        if (!fullEl && !glossListEl) { return; }
-        // The row's own aria-expanded is the single source of truth here
-        // (round 7: the headline element itself no longer changes state -
-        // see the "decision" SSE handler below, which builds it as a plain,
-        // always-visible node) - reveals whichever of the full sentence /
-        // gloss list this row actually has.
+        // The row's own aria-expanded is the single source of truth; the
+        // headline itself never changes.
         var expanded = li.getAttribute("aria-expanded") !== "true";
-        if (fullEl) { fullEl.hidden = !expanded; }
         li.setAttribute("aria-expanded", expanded ? "true" : "false");
-        if (glossListEl) { glossListEl.hidden = !expanded; }
+        li.querySelector(".row-details").hidden = !expanded;
         // Round 9: scroll AFTER the row's height changes, not before - the
         // click path's setActiveFeedEntry() already scrolled based on the
         // row's PRE-expansion height, and Enter/Space here has no earlier
@@ -2598,6 +2605,8 @@ _HTML_SHELL = """<!doctype html>
       }
 
       feedEl.addEventListener("keydown", function (e) {
+        // "Show this session" inside an open row keeps its own Enter/Space.
+        if (e.target.tagName === "BUTTON" && (e.key === "Enter" || e.key === " ")) { return; }
         if (e.key === "ArrowDown") { e.preventDefault(); moveActiveFeedEntry(1); }
         else if (e.key === "ArrowUp") { e.preventDefault(); moveActiveFeedEntry(-1); }
         else if (e.key === "Home") { e.preventDefault(); jumpActiveFeedEntry(false); }
@@ -2620,46 +2629,50 @@ _HTML_SHELL = """<!doctype html>
         setActiveFeedEntry(target);
       });
 
-      // A small non-modal shortcuts panel (see the keydown handler below for
-      // the bindings it documents) - discoverable via the topbar button too,
-      // not just the "?" key.
+      // Two small non-modal panels, anchored under their triggers (bottom
+      // sheets at <=640px) and only ever one open at a time.
+      var settingsBtn = document.getElementById("settings-btn");
       var shortcutsBtn = document.getElementById("shortcuts-btn");
+      var settingsPanel = document.getElementById("settings-panel");
       var shortcutsPanel = document.getElementById("shortcuts-panel");
-      var shortcutsCloseBtn = document.getElementById("shortcuts-close-btn");
 
-      // >=641px: anchor under #shortcuts-btn, same technique as the mode
-      // form's positionModeForm. <=640px: the CSS media query pins it back to
-      // the fixed viewport corner (the trigger may itself have wrapped).
-      function positionShortcutsPanel() {
-        if (window.matchMedia && window.matchMedia("(max-width: 640px)").matches) {
-          shortcutsPanel.style.top = "";
-          shortcutsPanel.style.right = "";
-          return;
-        }
-        if (shortcutsBtn.scrollIntoView) { shortcutsBtn.scrollIntoView({ block: "nearest" }); }
-        var rect = shortcutsBtn.getBoundingClientRect();
-        shortcutsPanel.style.top = Math.max(8, rect.bottom + 8) + "px";
-        shortcutsPanel.style.right = Math.max(8, window.innerWidth - rect.right) + "px";
+      function openPanel(panel, btn) {
+        panel.hidden = false;
+        btn.setAttribute("aria-expanded", "true");
+        anchorPopover(panel, btn);
+        panel.focus();
       }
-      window.addEventListener("resize", function () { if (!shortcutsPanel.hidden) { positionShortcutsPanel(); } });
-      window.addEventListener("scroll", function () { if (!shortcutsPanel.hidden) { positionShortcutsPanel(); } }, { passive: true });
-
-      function openShortcuts() {
-        shortcutsPanel.hidden = false;
-        shortcutsBtn.setAttribute("aria-expanded", "true");
-        positionShortcutsPanel();
-        shortcutsPanel.focus();
+      function closePanel(panel, btn, keepFocus) {
+        if (panel.hidden) { return; }
+        panel.hidden = true;
+        btn.setAttribute("aria-expanded", "false");
+        if (!keepFocus) { (btn.offsetParent ? btn : settingsBtn).focus(); }
       }
-      function closeShortcuts() {
-        var wasOpen = !shortcutsPanel.hidden;
-        shortcutsPanel.hidden = true;
-        shortcutsBtn.setAttribute("aria-expanded", "false");
-        if (wasOpen) { shortcutsBtn.focus(); }
-      }
+      function openShortcuts() { closeSettings(); openPanel(shortcutsPanel, shortcutsBtn); }
+      function closeShortcuts() { closePanel(shortcutsPanel, shortcutsBtn); }
+      function openSettings() { closeShortcuts(); openPanel(settingsPanel, settingsBtn); }
+      function closeSettings() { closePanel(settingsPanel, settingsBtn); }
+      window.addEventListener("resize", function () {
+        if (!shortcutsPanel.hidden) { anchorPopover(shortcutsPanel, shortcutsBtn); }
+        if (!settingsPanel.hidden) { anchorPopover(settingsPanel, settingsBtn); }
+      });
       shortcutsBtn.addEventListener("click", function () {
         if (shortcutsPanel.hidden) { openShortcuts(); } else { closeShortcuts(); }
       });
-      shortcutsCloseBtn.addEventListener("click", closeShortcuts);
+      settingsBtn.addEventListener("click", function () {
+        if (settingsPanel.hidden) { openSettings(); } else { closeSettings(); }
+      });
+      document.getElementById("shortcuts-close-btn").addEventListener("click", closeShortcuts);
+      document.getElementById("settings-close-btn").addEventListener("click", closeSettings);
+      // An outside click closes a panel and leaves focus where it landed.
+      document.addEventListener("click", function (e) {
+        if (!shortcutsPanel.contains(e.target) && !shortcutsBtn.contains(e.target)) {
+          closePanel(shortcutsPanel, shortcutsBtn, true);
+        }
+        if (!settingsPanel.contains(e.target) && !settingsBtn.contains(e.target)) {
+          closePanel(settingsPanel, settingsBtn, true);
+        }
+      });
 
       // WCAG 2.1.4 (Character Key Shortcuts): every single-character,
       // no-modifier binding below (/, r, ?, a, d) must be turnable off. This
@@ -2699,7 +2712,7 @@ _HTML_SHELL = """<!doctype html>
       });
 
       // Keyboard: / focuses the filter, r refreshes, ? toggles the shortcuts
-      // panel, a/d act on the first pending card (both arm-then-confirm),
+      // panel, a/d act on the first answerable card (both arm-then-confirm),
       // Escape closes ONE thing per press - whichever is topmost (the mode
       // popover, then the shortcuts panel, then the filter) - never all of
       // them at once, and always works regardless of the toggle above.
@@ -2709,6 +2722,7 @@ _HTML_SHELL = """<!doctype html>
         if (e.key === "Escape") {
           if (!modeForm.hidden) { attemptCloseModeForm(); return; }
           if (!shortcutsPanel.hidden) { closeShortcuts(); return; }
+          if (!settingsPanel.hidden) { closeSettings(); return; }
           // The filter is not a trap: clear it and hand focus back to the
           // first VISIBLE row (the feed's newest, now that newest renders at
           // the top - see visibleFeedEntries) rather than leaving the user
@@ -2730,6 +2744,10 @@ _HTML_SHELL = """<!doctype html>
           return;
         }
         if (!shortcutsEnabled()) { return; }
+        // Ctrl+R, Cmd+D and friends belong to the browser.
+        if (e.ctrlKey || e.metaKey || e.altKey) { return; }
+        // The page behind the mode form is inert; a script click would not be.
+        if (!modeForm.hidden) { return; }
         var tag = (document.activeElement && document.activeElement.tagName) || "";
         if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") { return; }
         if (e.key === "/") {
@@ -2740,10 +2758,9 @@ _HTML_SHELL = """<!doctype html>
         } else if (e.key === "?") {
           if (shortcutsPanel.hidden) { openShortcuts(); } else { closeShortcuts(); }
         } else if (e.key === "a" || e.key === "d") {
-          var firstCard = pendingList.querySelector("li");
+          var firstCard = firstAnswerableCard();
           if (!firstCard) { return; }
-          var actionBtn = firstCard.querySelector(e.key === "a" ? "button.approve" : "button.deny");
-          if (!actionBtn) { return; }
+          var actionBtn = e.key === "a" ? firstCard.approveBtn : firstCard.denyBtn;
           // Both only ARM and focus the button: the confirming press must
           // land on the button itself (Enter/Space/click), so a repeated
           // a/d can never approve or deny unseen - the two-step stays two
@@ -2806,8 +2823,29 @@ _HTML_SHELL = """<!doctype html>
         Array.prototype.forEach.call(feedEl.querySelectorAll(".row-time[data-ts]"), function (node) {
           node.textContent = formatRelativeAge(node.dataset.ts);
         });
+        renderSessions();
       }
       setInterval(refreshFeedTimes, FEED_TIME_REFRESH_MS);
+
+      // A PASS carries no headline from the server: name the action itself.
+      function rowHeadline(row) {
+        return row.headline || row.explanation ||
+          row.action_type + (row.target_path_class ? " " + row.target_path_class : "");
+      }
+
+      // How an escalated row ended. human_confirmed answers one question only
+      // (did a person approve it), so a 0 is never read as "denied": it also
+      // covers a timeout and a remembered approval.
+      function rowOutcome(row) {
+        if (isAmbientAlert(row)) { return "not enforced"; }
+        if (row.verdict !== "AUTH" && row.verdict !== "BLOCK") { return ""; }
+        if (row.auth_path === "host_hook_monitor") { return "let through (monitor)"; }
+        if (row.verdict === "BLOCK") { return ""; }
+        if (row.human_confirmed == null) { return "outcome not recorded"; }
+        if (!row.human_confirmed) { return "not approved by you"; }
+        return row.auth_path === "proxy_elevation" || row.auth_path === "proxy_post_approval_gate"
+          ? "approved, then refused" : "approved by you";
+      }
 
       // EventSource cannot set request headers, so the token travels as a
       // query param here only (see doberman.dash.app._feed_token_matches).
@@ -2828,53 +2866,46 @@ _HTML_SHELL = """<!doctype html>
           } catch (e) {
             return;
           }
+          // Every reconnect replays the backfill, so a row already on screen
+          // arrives again.
+          if (row.id != null) {
+            if (seenRowIds.has(row.id)) { return; }
+            seenRowIds.add(row.id);
+          }
           var li = document.createElement("li");
           li.id = "feed-row-" + (++feedRowCounter);
           // Roving-focus target (see setActiveFeedEntry) - reachable by
           // Up/Down/Home/End, never by Tab.
           li.tabIndex = -1;
 
+          // Collapsed, a row is one line (two at <=640px): verdict, headline,
+          // session, how it ended, when. textContent only - a row-derived
+          // string must render literally, never as markup.
           var rowMain = document.createElement("div");
           rowMain.className = "row-main";
 
+          var verdictEl = makeEl("span", "row-verdict");
           var badge = document.createElement("span");
           badge.className = verdictBadgeClass(row);
           badge.textContent = displayVerdict(row);
-          rowMain.appendChild(badge);
+          verdictEl.appendChild(badge);
+          rowMain.appendChild(verdictEl);
 
-          // The detail line always names something concrete now (a target
-          // class or "no target", reason codes or "no auth"), so a low-risk
-          // PASS is no longer bare noise without its own badge - reserve the
-          // risk badge for medium+ instead of doubling up on every row.
-          if (row.risk && row.risk !== "low") {
-            var riskBadge = document.createElement("span");
-            riskBadge.className = RISK_BADGE_CLASS[row.risk] || "badge badge-neutral";
-            riskBadge.textContent = (row.risk || "-").toUpperCase();
-            rowMain.appendChild(riskBadge);
-          }
+          var explanationEl = document.createElement("div");
+          explanationEl.className = "row-explanation" + (row.verdict === "PASS" ? " quiet" : "");
+          explanationEl.textContent = rowHeadline(row);
+          rowMain.appendChild(explanationEl);
 
-          var detail = document.createElement("span");
-          detail.className = "detail";
-          // textContent-equivalent for everything but the reason codes below -
-          // a row-derived string must render literally, never as markup
-          // (mirrors the TUI's markup=False discipline). Compact HH:MM:SS
-          // (UTC) - the full ISO timestamp is noise at a glance and stays
-          // available in `doberman log` / the TUI.
-          detail.appendChild(document.createTextNode(
-            row.action_type + " " + (row.target_path_class || "no target") + " "
-          ));
-          // "unknown" is a real SourceContext value, not an absent one - a row
-          // showing "from:unknown" on every single PASS was noise with no
-          // signal, so the origin is only rendered when it's actually known.
-          if (row.source_context && row.source_context !== "unknown") {
-            detail.appendChild(document.createTextNode("from:" + row.source_context + " "));
+          // Only CRITICAL earns a place on the collapsed line; every other
+          // risk is in the expansion.
+          if (row.risk === "critical") {
+            rowMain.appendChild(makeEl("span", RISK_BADGE_CLASS.critical, "CRITICAL"));
           }
-          if (row.reason_codes && row.reason_codes.length) {
-            appendReasonCodeSpans(detail, row.reason_codes, ", ");
-          } else {
-            detail.appendChild(document.createTextNode("no auth"));
-          }
-          detail.appendChild(document.createTextNode(" @ "));
+          rowMain.appendChild(makeEl("span", "row-break"));
+          rowMain.appendChild(makeEl("span", "row-session", sessionLabel(row.session_id)));
+          var outcome = rowOutcome(row);
+          rowMain.appendChild(makeEl("span", "row-outcome", outcome));
+
           var timeEl = document.createElement("span");
           timeEl.className = "row-time";
           if (row.ts) {
@@ -2884,63 +2915,41 @@ _HTML_SHELL = """<!doctype html>
           } else {
             timeEl.textContent = "-";
           }
-          detail.appendChild(timeEl);
-          rowMain.appendChild(detail);
-
-          // BLOCK/AUTH only (CLAUDE.md #9 - every such row carries a human
-          // explanation AND a short reason-first `headline`, see
-          // doberman.explain.headline; _feed_row leaves both empty for
-          // PASS). Round 6: the COLLAPSED state shows the HEADLINE
-          // ("Recursive delete blocked - shell_exec"), not the full
-          // sentence - eight consecutive BLOCKs used to all start with the
-          // identical "<role> attempted <action>." until each was expanded.
-          // This is the row's PRIMARY text (body face, full contrast) and
-          // comes FIRST in the DOM - rowMain (verdict/risk badges + the now-
-          // secondary, muted-mono action/target/reason-code line) follows.
-          // Round 7: expanding no longer REPLACES this text with the full
-          // sentence - the headline stays put, and the full sentence is a
-          // SEPARATE element appended right under it, hidden until the row
-          // is expanded (see toggleActiveFeedExplanation) - a keyboard user
-          // landing back on a collapsed row must still see the fragment
-          // that told it apart from its neighbors.
-          if (row.headline || row.explanation) {
-            var explanationEl = document.createElement("div");
-            explanationEl.className = "row-explanation";
-            explanationEl.textContent = row.headline || row.explanation;
-            li.appendChild(explanationEl);
-
-            if (row.explanation && row.explanation !== row.headline) {
-              var fullEl = document.createElement("div");
-              fullEl.className = "row-explanation-full";
-              fullEl.textContent = row.explanation;
-              fullEl.hidden = true;
-              li.appendChild(fullEl);
-            }
-          }
+          rowMain.appendChild(timeEl);
           li.appendChild(rowMain);
 
-          // The muted gloss list (see buildGlossList) is the row's expanded
-          // state for its reason codes - hidden until the row itself is
-          // expanded (a row with an explanation reuses that same toggle; a
-          // row with only glossed codes and no explanation gets this as its
-          // one gloss "toggle" - the row itself, not a separate button).
+          // The expansion adds to the headline, it never replaces it.
+          var details = makeEl("div", "row-details");
+          details.hidden = true;
+          if (row.explanation && row.explanation !== row.headline) {
+            details.appendChild(makeEl("div", "row-explanation-full", row.explanation));
+          }
+          // "unknown" is a real SourceContext value, not an absent one, so the
+          // origin (like the role) is only named when it is actually known.
+          var facts = [
+            "risk: " + (row.risk || "-"),
+            row.action_type + (row.target_path_class ? " " + row.target_path_class : "")
+          ];
+          if (row.source_context && row.source_context !== "unknown") { facts.push("from: " + row.source_context); }
+          if (knownRole(row.agent_role)) { facts.push("role: " + row.agent_role); }
+          var detail = makeEl("div", "detail");
+          facts.forEach(function (fact) { detail.appendChild(makeEl("span", "", fact)); });
+          details.appendChild(detail);
           var glossListEl = buildGlossList(row.reason_codes);
-          if (glossListEl) {
-            glossListEl.hidden = true;
-            li.appendChild(glossListEl);
-          }
-
-          var expandable = Boolean(row.headline) || Boolean(row.explanation) || Boolean(glossListEl);
-          if (expandable) {
-            li.classList.add("has-explanation");
-            li.setAttribute("aria-expanded", "false");
-          }
+          if (glossListEl) { details.appendChild(glossListEl); }
+          var showSessionBtn = makeEl("button", "show-session",
+            row.session_id ? "Show this session" : "Show rows with no session id");
+          showSessionBtn.type = "button";
+          showSessionBtn.addEventListener("click", function () { setSessionFilter(row.session_id || ""); });
+          details.appendChild(showSessionBtn);
+          li.appendChild(details);
+          li.classList.add("has-explanation");
+          li.setAttribute("aria-expanded", "false");
 
           // An accessible name independent of the visual layout above -
           // a screen reader hears this the moment roving focus lands here,
           // rather than having to walk the row's child nodes itself. The
-          // headline LEADS (round 6) - the same reason-first fragment the
-          // collapsed row shows visually, ahead of the verdict/action recap.
+          // headline LEADS, as it does visually.
           var accessibleReasons = row.reason_codes && row.reason_codes.length
             ? row.reason_codes.join(", ")
             : "no reason codes";
@@ -2948,7 +2957,9 @@ _HTML_SHELL = """<!doctype html>
             "aria-label",
             (row.headline ? row.headline + ". " : "") +
             displayVerdict(row) + " " + row.action_type + " " +
-            (row.target_path_class || "no target") + " - " +
+            (row.target_path_class ? row.target_path_class + " " : "") +
+            (outcome ? "- " + outcome + " " : "") +
+            "- session " + sessionLabel(row.session_id) + " - " +
             (row.explanation || accessibleReasons)
           );
 
@@ -2967,11 +2978,15 @@ _HTML_SHELL = """<!doctype html>
           }).join(" ");
           var entry = {
             li: li,
+            row: row,
+            session: row.session_id || null,
+            time: Date.parse(row.ts),
             verdict: row.verdict,
             searchText: (
               row.action_type + " " + (row.target_path_class || "") + " " +
               (row.source_context || "") + " " + (row.reason_codes || []).join(" ") + " " +
-              reasonGlosses + " " + (row.explanation || "")
+              reasonGlosses + " " + (row.explanation || "") + " " + (row.headline || "") + " " +
+              sessionLabel(row.session_id) + " " + knownRole(row.agent_role) + " " + outcome
             ).toLowerCase()
           };
           feedEntries.push(entry);
@@ -2984,15 +2999,16 @@ _HTML_SHELL = """<!doctype html>
           applyFeedFilter();
 
           // Rows expand by mouse and touch, not only by Enter: clicking/
-          // tapping an expandable row makes it the roving-focus active row
+          // tapping a row makes it the roving-focus active row
           // (so subsequent arrow keys continue from here) and toggles the
           // same .expanded state Enter/Space does.
-          if (expandable) {
-            li.addEventListener("click", function () {
-              setActiveFeedEntry(entry);
-              toggleActiveFeedExplanation();
-            });
-          }
+          li.addEventListener("click", function (e) {
+            // Selecting text or pressing the button inside an open row must
+            // not collapse it.
+            if (details.contains(e.target)) { return; }
+            setActiveFeedEntry(entry);
+            toggleActiveFeedExplanation();
+          });
 
           // The empty state is CSS-only (`#feed:not(:empty) ~ #feed-empty`) -
           // inserting the first row is enough to reveal the real list.
@@ -3020,6 +3036,7 @@ _HTML_SHELL = """<!doctype html>
           if (nearTop) {
             feedEl.scrollTop = 0;
           }
+          renderSessionsSoon();
           syncStatsSoon();
           queueFeedArrivalAnnouncement(row.verdict);
         });

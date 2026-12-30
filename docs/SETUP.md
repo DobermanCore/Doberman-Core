@@ -589,13 +589,23 @@ fresh, single-use token for that run; open the printed URL to connect, since eve
 authenticated with that token. `--path` selects the repo to report on (default: the current
 directory).
 
-It shows a summary stats line, led by one focal number (the pending count while something needs a
-human, otherwise the recent-window BLOCK count). Below that sit `decisions` (total, plus a
-freshness timestamp, `updated HH:MM:SS (local)`), `verdicts (all time)` (the three badges, plus a
-recent-window breakdown when it differs from the all-time counts), and `top reasons (all time)`,
-where every count is explicitly labeled with its window so none can be confused with another. Below
-that is a live decision feed that backfills recent decisions, then streams new ones, newest first.
-Both are read-only and serve only already-redacted fields, never a raw target, argument, or secret.
+The page is one column. From the top: a one-row header, the approvals waiting on you, the recent
+sessions, the decision feed, and a footer. The header holds the project name, one guard state (`On
+guard`, `2 waiting`, `Reconnecting`), the security mode, and `Settings`. A dropped live connection or a
+failed refresh replaces the guard state and adds a sentence under the header, never silently.
+
+`Sessions` groups the decisions already loaded by the agent session that made them, and says how many
+decisions that is (`from the last 50 decisions`). Each row shows the first 8 characters of the session
+id, the agent role when known, the last activity, the last 12 verdicts as `P`/`A`/`B` letters (`!` for an
+ALERT that was not enforced), and how many approvals wait on you. Selecting a session filters the feed;
+`All sessions` clears it. Decisions with no recorded id sit under `No session id`. At 640px or
+narrower the strip is one `<select>`.
+
+`Decisions` is a live feed that backfills recent decisions, then streams new ones, newest first. A
+reconnect replays the backfill without repeating rows. The footer has `Refresh`, the time of the last
+update, and a `Totals` disclosure with `decisions`, `verdicts` and `top reasons`, where every count is
+labeled with its window. Everything here serves only already-redacted fields, never a raw target,
+argument, or secret.
 Each feed event also carries the decision's `session_id` (the host's opaque session id), `agent_role`,
 `auth_path` and `human_confirmed`, each `null` when the row did not record it, so a companion tool
 can group feed rows by the agent session that made them. A `session_id` that does not look like an
@@ -606,24 +616,22 @@ refreshed every 30s) rather than a bare UTC clock, with the absolute local time 
 labeled UTC value in a hover `title`. Verdict filter chips default to `Needs attention` (BLOCK +
 AUTH) rather than `All`, since a fresh dashboard should lead with what needs a human, not PASS
 noise. `All`/`BLOCK`/`AUTH`/`PASS` are one click away, and the choice persists per browser. At
-640px or narrower, the chips collapse into one `<select>`, with an `N of M shown` count next to it
-that updates live as rows stream in.
+640px or narrower, the chips collapse into one `<select>`. An `N of M shown` count beside the
+`Decisions` heading updates live as rows stream in.
 
-A text filter (matching the visible explanation and reason-code gloss text too, not just the raw
-codes) sits alongside it. At 640px or narrower it moves behind a collapsible `Filters` disclosure,
-along with the `Announce new rows` toggle, so the first feed row still starts within budget on a
-narrow screen. A dropped live connection or a failed refresh is always shown in the UI, never
-silently, with a retry control.
+A text filter (matching the visible explanation, session and reason-code gloss text too, not just the raw
+codes) sits alongside it at every width.
 
 An `AUTH` challenge can be answered from the dashboard instead of the terminal. It lists pending
 approvals and resolves one at a time, a single-use transition, so two concurrent resolves of the
 same row can never both win. Each pending card points at the channel that can actually answer.
 `d` denies the action outright; it does not send it anywhere, so the note reads `The raw command
 stays in your terminal. To read it before deciding, leave this card alone - it moves there in
-M:SS.` with a live countdown. The row header shows the same live countdown (`answerable here for
-M:SS, then it moves to your terminal`). At 0, the challenge has genuinely moved to the next channel
+M:SS.` with a live countdown. The card's first line shows the same live countdown (`answer within
+M:SS`), the risk, the session, and what answering asks for. At 0, the challenge has genuinely moved to the next channel
 (not been denied), and the approval row expires at the same moment, so a late click is refused
-rather than taken as an answer nobody is waiting for.
+rather than taken as an answer nobody is waiting for. The card collapses to one line that says so. A card
+for a lethal-trifecta pattern also lists that session's earlier decisions, when they are loaded.
 
 Both Approve and Deny need the same two-step arm-then-confirm gesture (a 5s countdown) before they
 submit. The dashboard never verifies a TOTP code itself. A tier that needs one gets a real, visible
@@ -642,19 +650,19 @@ does not look like an id). A 2FA-tier code is still checked in the hook process,
 dashboard. When Windows Hello, Touch ID or the phone is enabled as an approval method, a 2FA-tier
 action asks that method first and does not reach the dashboard.
 
-Every `BLOCK`/`AUTH` row in the recent-decisions feed (and every pending card) leads with a one-line
-human explanation, with its reason codes glossed via a hover tooltip. Expanding a row (click, tap,
-or Enter/Space) reveals the same gloss text as a muted list, so keyboard and touch users reach it
-too, not only a mouse hovering. Pending cards, which are never collapsed, just show that list
-always. A row's explanation itself expands by click or tap as well as Enter/Space.
+A feed row is one line: verdict, headline, session, how it ended, and when. The outcome of an `AUTH` is
+`approved by you`, `not approved by you`, or `outcome not recorded`. `not approved by you` covers a denial,
+a timeout, and an approval Doberman remembered, because the log does not tell the dashboard which.
+Expanding a row (click, tap, or Enter/Space) shows the full sentence, the risk, one `code - meaning` line
+per reason code, and `Show this session`. Pending cards always show their codes.
 
 Keyboard shortcuts work from anywhere on the page: `/` to filter, `Esc` to clear it or close
 whichever popover/panel is topmost, arrow keys/Home/End to move the active feed row, Enter/Space to
 expand its explanation, `r` to refresh, `a`/`d` to arm-then-confirm Approve/Deny on the first
-pending item, and `?` for the full list. A `Shortcuts: on/off` toggle in that same panel turns off
+item you can still answer, and `?` for the full list. A `Shortcuts: on/off` toggle in `Settings` turns off
 the five single-character bindings (`/ r ? a d`) specifically. Escape, the roving-focus keys, and
-the on-screen buttons keep working regardless, and the toggle persists per browser. A manual
-light/dark toggle also persists per browser regardless of the OS theme, and the browser tab's
+the on-screen buttons keep working regardless, and the toggle persists per browser. The
+light/dark toggle in `Settings` also persists per browser regardless of the OS theme, and the browser tab's
 favicon tints amber while an approval is pending.
 
 You can also switch Light/Balanced/Strict/Paranoid from the dashboard. It goes through the same
@@ -680,29 +688,24 @@ list already shows. An absent or literally-`"unknown"` agent role reads as "an a
 word `unknown`.
 
 The feed itself is `role="log"` with `aria-live="off"` (a bare `role="log"` was silently announcing every
-arriving row one at a time). An `Announce new rows: on/off` toggle next to the filter controls an ARIA
+arriving row one at a time). An `Announce new rows: on/off` toggle in `Settings` controls an ARIA
 summary instead, debounced to one announcement per 2s (e.g. "3 new decisions: 2 BLOCK, 1 PASS"). A pending
 card that crosses the dashboard's 90s answer window announces "Approval moved to your terminal" once. Two
 tabs open on the same dashboard both catch up immediately on `visibilitychange` instead of waiting out the
 poll interval.
 
-At 640px or narrower, the topbar folds to one row (brand, connection chip, guard pill) plus a single
-joined `posture: <mode> - <word>` badge and the `change` control. The theme toggle moves into the
-shortcuts panel (opened via the `?` button, which stays put) to make room. `enforcement:` now reads
-a single word (`enforcing`/`monitoring`/`off`; the raw dial name is still in its `title`), and the
-"connected" chip is a plain rectangular tag with a dot inside it, rather than a second pill, so it
-no longer looks like a duplicate of the guard pill. The topbar stays pinned to the top of the page
-while scrolling, with a hairline/shadow that appears once actually scrolled, so the
-connection/posture controls and the mode-change trigger stay reachable against a long feed.
+At 640px or narrower the header keeps the project name, the guard state and `Settings`. The security mode
+moves into `Settings`, and `Settings` and the mode form open as bottom sheets. The enforcement word reads
+`enforcing`, `monitoring` or `off`, with the raw dial name in its `title`. The header stays pinned to the
+top of the page while scrolling.
 
 The feed itself renders newest-first (a fresh dashboard opens on the latest activity, not the oldest
-backfilled row). At 640px or narrower it drops its own inner scroller in favor of page scroll, so
-there's no nested scroll trap on a touch device. Escape from a no-match filter (and `Clear
+backfilled row). It scrolls with the page, with no inner scroller. Escape from a no-match filter (and `Clear
 filters`/`Show all`) return focus to the first visible row, or the feed container itself if the
 filter still leaves nothing visible. The `Needs attention` chip carries a `title` defining it
 (`BLOCK + AUTH - what Doberman stopped or escalated`), repeated in the `?` shortcuts panel for
-anyone who can't hover it. The no-match empty state says "these filters" once both the verdict
-filter and the text query are narrowing the list together. `r` (and the Refresh button) announce
+anyone who can't hover it. The no-match empty state says "these filters" once more
+than one of the verdict, text and session filters is narrowing the list. `r` (and the Refresh button) announce
 `Refreshed - N decisions, M pending`. A manual light/dark choice now also sets `color-scheme`
 explicitly, so native form controls and scrollbars match it rather than following the OS preference
 alone.

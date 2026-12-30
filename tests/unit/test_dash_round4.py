@@ -48,7 +48,7 @@ def test_feed_row_with_an_explanation_is_click_expandable(tmp_path):
     assert "#feed > li.has-explanation { cursor: pointer; }" in html
     assert 'li.classList.add("has-explanation");' in html
     assert 'li.setAttribute("aria-expanded", "false");' in html
-    assert 'li.addEventListener("click", function () {' in html
+    assert 'li.addEventListener("click", function (e) {' in html
     assert "setActiveFeedEntry(entry);" in html
     assert "toggleActiveFeedExplanation();" in html
     # Enter/Space (roving focus) toggles the same aria-expanded state.
@@ -61,9 +61,11 @@ def test_feed_explanation_is_primary_reason_codes_are_secondary(tmp_path):
     start = html.index("#feed li .row-explanation {")
     end = html.index("}", start)
     assert "color: var(--fg);" in html[start:end]
-    # Explanation is appended to the DOM before rowMain (secondary metadata +
-    # reason codes), so it reads as the row's first/primary line.
-    assert html.index("li.appendChild(explanationEl);") < html.index("li.appendChild(rowMain);")
+    # The sentence is on the collapsed line; the codes are only in the
+    # expansion below it.
+    assert "rowMain.appendChild(explanationEl);" in html
+    assert "details.appendChild(glossListEl);" in html
+    assert html.index("li.appendChild(rowMain);") < html.index("li.appendChild(details);")
 
 
 def test_reason_codes_get_a_keyboard_and_touch_reachable_gloss_toggle(tmp_path):
@@ -82,9 +84,8 @@ def test_reason_codes_get_a_keyboard_and_touch_reachable_gloss_toggle(tmp_path):
 def test_pending_card_sentence_first_codes_second(tmp_path):
     html = _index_html(tmp_path)
     assert html.index('explanation.className = "row-explanation";') < html.index(
-        'reasons.className = "reason-line";'
+        "li.appendChild(buildGlossList(row.reason_codes) ||"
     )
-    assert "appendReasonCodeSpans(reasons, row.reason_codes" in html
     start = html.index("#pending-list .row-explanation {")
     end = html.index("}", start)
     assert "color: var(--fg);" in html[start:end]
@@ -178,15 +179,15 @@ def test_deny_is_solid_but_neutral_tan_not_red(tmp_path):
 
 def test_feed_filter_does_not_stretch_vertically_in_the_column_toolbar(tmp_path):
     html = _index_html(tmp_path)
-    start = html.index("#feed-filter {\n      width: 100%;")
-    end = html.index("}", start)
-    assert "flex: none;" in html[start:end]
+    # The toolbar is a wrapping row at every width now, so `flex: 1` can only
+    # ever grow the field sideways.
+    assert "#feed-filter { flex: 1 1 9rem; }" in html
+    assert "flex-direction: column" not in html[html.index(".feed-toolbar {") :][:200]
 
 
 def test_mode_and_enforcement_badges_never_wrap_to_two_lines(tmp_path):
     html = _index_html(tmp_path)
     assert ".badge, .status-pill { white-space: nowrap; }" in html
-    assert ".topbar-group { flex-wrap: wrap; row-gap: .4rem; }" in html
 
 
 def test_clear_filters_reaches_the_44px_floor(tmp_path):
@@ -212,7 +213,7 @@ def test_mode_form_is_a_light_dismiss_dialog(tmp_path):
     # instead of sr-only - the popover otherwise had no on-screen heading at all.
     assert '<p id="mode-form-title">Security mode</p>' in html
     assert 'document.addEventListener("click", function (e) {' in html
-    assert "if (modeForm.contains(e.target) || e.target === modeEditBtn) { return; }" in html
+    assert "if (modeForm.contains(e.target) || modeEditBtn.contains(e.target)) { return; }" in html
     assert "attemptCloseModeForm();" in html
 
 
@@ -241,12 +242,12 @@ def test_escape_closes_only_the_topmost_thing(tmp_path):
 
 
 def test_shortcuts_panel_anchors_under_its_trigger(tmp_path):
+    """One shared anchor function; <=640px the panels are bottom sheets."""
     html = _index_html(tmp_path)
-    assert "function positionShortcutsPanel()" in html
-    assert "positionShortcutsPanel();" in html
-    # The viewport-corner default only applies <=640px now - not unconditionally.
-    assert html.count("#shortcuts-panel { right: 1.25rem; bottom: 1.25rem; }") == 1
-    assert "@media (max-width: 640px) {\n    #shortcuts-panel" in html
+    assert "function anchorPopover(panel, trigger) {" in html
+    assert "anchorPopover(shortcutsPanel, shortcutsBtn);" in html
+    assert "anchorPopover(settingsPanel, settingsBtn);" in html
+    assert "#mode-form:not([hidden]), .panel {" in html
 
 
 # --------------------------------------------------------------------------

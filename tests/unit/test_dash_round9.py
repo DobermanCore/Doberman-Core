@@ -72,14 +72,6 @@ def test_d_is_documented_only_as_deny_in_the_shortcuts_panel(tmp_path):
 # --------------------------------------------------------------------------
 
 
-def test_mobile_stat_group_does_not_wrap_its_own_children(tmp_path):
-    html = _index_html(tmp_path)
-    media_start = html.index("@media (max-width: 640px) {\n    #stats-decisions")
-    media_end = html.index("\n  }", media_start)
-    block = html[media_start:media_end]
-    assert "#stats > * { flex: none; white-space: nowrap; }" in block
-
-
 # --------------------------------------------------------------------------
 # 3. One scroll: #pending-empty compact and #feed unbounded at every width
 # --------------------------------------------------------------------------
@@ -90,7 +82,7 @@ def test_pending_empty_is_compact_unconditionally(tmp_path):
     start = html.index("#pending-empty {")
     end = html.index("}", start)
     block = html[start:end]
-    assert "padding: .4rem 0; border: none; text-align: left; font-size: var(--fs-1);" in block
+    assert "border" not in block and "padding" not in block
     # No longer a mobile-only override (test_dash_round5.py) - the compact
     # rule now applies at every width.
     media_start = html.rindex("@media (max-width: 640px) {")
@@ -143,7 +135,7 @@ def test_render_connection_tracks_its_own_last_announced_text(tmp_path):
     block = html[start:end]
     assert "if (text !== lastConnectionText) {" in block
     assert "lastConnectionText = text;" in block
-    assert 'announce("Dashboard " + text + ".");' in block
+    assert 'announce("Dashboard " + text' in block
 
 
 # --------------------------------------------------------------------------
@@ -193,4 +185,4 @@ def test_expand_scrolls_into_view_after_growth_next_frame(tmp_path):
     assert "requestAnimationFrame(function () {" in block
     assert 'li.scrollIntoView({ block: "nearest" });' in block
     # The rAF callback must come AFTER hidden/aria-expanded are flipped, not before.
-    assert block.index("glossListEl.hidden = !expanded;") < block.index("requestAnimationFrame")
+    assert block.index(".hidden = !expanded;") < block.index("requestAnimationFrame")
