@@ -591,8 +591,8 @@ directory).
 
 The page has four views, in a rail on the left (a bar at the bottom of a narrow screen): `Activity`,
 `Sessions`, `Protection` and `Settings`. The rail also shows the project, the security mode and one status:
-`On guard`, `2 waiting`, `Reconnecting`, `Monitoring only`, `Not guarding` or `Disconnected`. `On guard`
-appears only when the server says Doberman is enforcing. A lost connection is explained at the top of the
+`Connecting`, `On guard`, `2 waiting`, `Reconnecting`, `Monitoring only`, `Not guarding` or `Disconnected`.
+`On guard` appears only when the server says Doberman is enforcing. A lost connection is explained at the top of the
 page. [DASHBOARD-DESIGN.md](DASHBOARD-DESIGN.md) records the design rules.
 
 **Activity** lists the approvals waiting on you, then the decisions, newest first and grouped by day. Each

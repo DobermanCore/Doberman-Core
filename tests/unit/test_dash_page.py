@@ -34,6 +34,7 @@ def test_an_answer_takes_two_presses():
     armed = arm[arm.index('if (btn.dataset.armed === "1") {') : arm.index("run();")]
     assert "if (performance.now() - armedAt < DOUBLE_CLICK_MS) { return; }" in armed
     assert arm.count("run()") == 1
+    assert "if (!ready || ready()) { run(); }" in arm
     held = _HTML_SHELL[_HTML_SHELL.index('if (e.repeat && (e.key === "Enter" || e.key === " ")') :]
     assert "e.preventDefault();" in held[:200]
 
@@ -60,6 +61,8 @@ def test_the_next_approval_never_replaces_the_one_just_answered():
 
 def test_lowering_the_mode_is_armed_first_and_leaving_reverts_it():
     assert 'if (modeDirection() === "lower" && !modeArmTimer) {' in _HTML_SHELL
+    assert "performance.now() - modeArmedAt < DOUBLE_CLICK_MS) { return; }" in _HTML_SHELL
+    assert "disarmMode();" in _function("syncModeChange")
     assert "resetModeChange();" in _function("setView")
 
 
@@ -75,7 +78,10 @@ def test_on_guard_needs_a_known_enforcing_dial():
 
 
 def test_an_approval_that_needs_a_code_is_not_called_approved():
-    assert '"Sent - Doberman checks the code before the action runs."' in _function("resolve")
+    resolve = _function("resolve")
+    assert "const sent = card.row.needs_totp" in resolve
+    assert ': sent ? "Sent - Doberman checks the code before the action runs."' in resolve
+    assert "released to the agent" not in resolve
     assert "/^\\d{6}$/.test(code.value.trim())" in _function("buildCard")
 
 

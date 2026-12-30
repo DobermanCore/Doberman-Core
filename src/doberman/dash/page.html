@@ -911,7 +911,9 @@
         btn.addEventListener("click", () => {
           if (btn.dataset.armed === "1") {
             if (performance.now() - armedAt < DOUBLE_CLICK_MS) { return; }
-            rest(); run(); return;
+            rest();
+            if (!ready || ready()) { run(); }
+            return;
           }
           if (ready && !ready()) { return; }
           let left = 5;
@@ -1031,9 +1033,10 @@
         if (code) { body.totp_code = code; }
         api("/api/resolve/" + encodeURIComponent(card.row.id), body).then(() => {
           card.done = true;
+          const sent = card.row.needs_totp && decision === "approved";
           const said = decision === "denied" ? "Denied - the action was blocked."
-            : code ? "Sent - Doberman checks the code before the action runs." : "Approved - released to the agent.";
-          card.btn.querySelector(".end").textContent = decision === "approved" && code ? "sent" : decision;
+            : sent ? "Sent - Doberman checks the code before the action runs." : "Approved - your answer was sent.";
+          card.btn.querySelector(".end").textContent = sent ? "sent" : decision;
           card.answer.replaceChildren(el("p", "", said));
           $("record-empty-title").textContent = said;
           syncWaiting(said);
