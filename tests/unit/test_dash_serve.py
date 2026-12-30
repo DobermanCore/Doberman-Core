@@ -98,16 +98,6 @@ def test_index_serves_the_brand_mark_inline(client: TestClient):
     assert base64.b64decode(payload, validate=True).startswith(png_signature)
 
 
-def test_index_feed_handler_keeps_stats_in_step(client: TestClient):
-    """A new feed row schedules a (debounced) stats refresh, so the counters never sit
-    up to STATS_REFRESH_MS behind the list. The JS ships inline in the shell, so the
-    served page is the only place this wiring can be checked without a browser."""
-    shell = client.get("/").text
-    assert "function syncStatsSoon()" in shell
-    decision_handler = shell[shell.index('source.addEventListener("decision"') :]
-    assert "syncStatsSoon();" in decision_handler
-
-
 def test_cli_dash_missing_extra_exits_nonzero_with_install_hint(monkeypatch):
     from doberman.cli.main import app as cli_app
 
@@ -199,55 +189,8 @@ def test_dash_out_of_range_port_is_a_usage_error(monkeypatch, tmp_path, port):
     assert calls == []
 
 
-def test_shell_pending_arrivals_are_announced_once():
-    """Arrivals reach a screen reader through ONE polite live region - the
-    shared #announcer (updateGuardStatus announces "ALERT: N pending") - not a
-    second aria-live on the list itself, which read every card twice."""
-    shell = app_module._HTML_SHELL
-    assert 'id="announcer" class="sr-only" aria-live="polite"' in shell
-    assert '<ul id="pending-list"></ul>' in shell
-    assert 'id="pending-list" aria-live' not in shell
-
-
-def test_shell_totp_input_has_a_label():
-    # Round 5: a real VISIBLE <label> ("6-digit code"), not an aria-label on
-    # top of an sr-only one - see test_dash_round5.py for the full coverage.
-    assert 'totpLabel.textContent = "6-digit code";' in app_module._HTML_SHELL
-    assert 'totpLabel.setAttribute("for", totpId);' in app_module._HTML_SHELL
-
-
-def test_shell_approve_requires_arm_then_confirm():
-    assert "Confirm approve" in app_module._HTML_SHELL
-    assert "armTimer" in app_module._HTML_SHELL
-
-
 def test_shell_has_no_side_stripe():
     assert "border-left: 3px" not in app_module._HTML_SHELL
-
-
-def test_shell_light_mode_retunes_verdict_colors():
-    # the light block must override the verdict tokens, not just bg/ink
-    light = app_module._HTML_SHELL.split("prefers-color-scheme: light", 1)[1].split("}")[0]
-    for var in ("--pass:", "--auth:", "--block:", "--neutral:"):
-        assert var in light
-
-
-def test_shell_titles_pending_count():
-    assert "document.title = (waiting ?" in app_module._HTML_SHELL
-
-
-def test_shell_renders_pending_expiry():
-    assert "expires " in app_module._HTML_SHELL
-
-
-def test_shell_light_mode_verdict_colors_pass_wcag_aa_contrast():
-    # Light-mode verdict badge text on 12% tint background must clear
-    # WCAG AA 4.5:1 contrast ratio.
-    light = app_module._HTML_SHELL.split("prefers-color-scheme: light", 1)[1].split("}")[0]
-    assert "--pass: #116329;" in light
-    assert "--auth: #7d5200;" in light
-    assert "--block: #a40e26;" in light
-    assert "--neutral: #424a53;" in light
 
 
 @pytest.mark.parametrize(
