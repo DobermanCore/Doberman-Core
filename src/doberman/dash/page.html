@@ -434,11 +434,13 @@
         set(key, value) { memory[key] = value; try { window.localStorage.setItem(key, value); } catch (e) { /* kept in memory */ } }
       };
 
-      let lastAnnounced = "";
+      let repeatTimer = null;
       function announce(message) {
-        if (message === lastAnnounced) { return; }
-        lastAnnounced = message;
-        $("announcer").textContent = message;
+        const live = $("announcer");
+        clearTimeout(repeatTimer);
+        if (live.textContent !== message) { live.textContent = message; return; }
+        live.textContent = "";
+        repeatTimer = setTimeout(() => { live.textContent = message; }, 80);
       }
 
       // ---- Token: out of the address bar at once, per-tab storage so a reload still works.
@@ -453,7 +455,7 @@
       window.history.replaceState({}, "", window.location.pathname + (params.toString() ? "?" + params : ""));
 
       function api(path, body) {
-        const options = { headers: { "Authorization": "Bearer " + token } };
+        const options = { headers: { "Authorization": "Bearer " + token }, signal: AbortSignal.timeout(body ? 15000 : 5000) };
         if (body) {
           options.method = "POST";
           options.headers["Content-Type"] = "application/json";
@@ -567,9 +569,9 @@
         queryInput.value = now.get("q") || "";
         showAll = now.get("all") === "1";
         wantedDecision = now.get("decision");
+        setView(VIEWS.indexOf(now.get("view")) === -1 ? "activity" : now.get("view"));
         const found = entries.find((entry) => String(entry.row.id) === wantedDecision);
         if (found) { select({ entry: found }); }
-        setView(VIEWS.indexOf(now.get("view")) === -1 ? "activity" : now.get("view"));
         renderList();
       }
 
@@ -612,13 +614,12 @@
           const not = word.length > 1 && word[0] === "-";
           const body = not ? word.slice(1) : word;
           const at = body.indexOf(":");
-          const field = at > 0 && FIELDS[body.slice(0, at)] ? body.slice(0, at) : null;
+          const field = at > 0 && Object.hasOwn(FIELDS, body.slice(0, at)) ? body.slice(0, at) : null;
           return { not: not, field: field, value: field ? body.slice(at + 1) : body };
         }).filter((term) => term.value);
       }
       let terms = [];
       function matches(entry) {
-        // Asking for a verdict by name overrides the "Needs review" default.
         if (!showAll && !terms.some((t) => t.field === "verdict") && entry.row.verdict === "PASS") { return false; }
         return terms.every((t) => (t.field ? FIELDS[t.field](entry, t.value) : entry.text.indexOf(t.value) !== -1) !== t.not);
       }
@@ -643,7 +644,6 @@
         entry.btn = rowButton(displayVerdict(row), headline(row), outcome(row), sessionLabel(row.session_id), shortAge(row.ts));
         entry.btn.classList.toggle("quiet", row.verdict === "PASS");
         if (row.risk === "critical") {
-          // Beside the outcome when there is none to show, so a long title cannot push it out of sight.
           entry.btn.querySelector(outcome(row) ? ".what" : ".end").append(" ", el("span", "critical", "critical risk"));
         }
         entry.btn.querySelector(".t").title = fullTime(row.ts);
@@ -654,7 +654,6 @@
           (row.reason_codes || []).map((code) => REASON_DESCRIPTIONS[code] || "").join(" ")].join(" ").toLowerCase();
         return entry;
       }
-      // Moves only what changed, so a new row never takes focus away from the one in use.
       function reconcile(parent, nodes) {
         const wanted = new Set(nodes);
         Array.from(parent.children).forEach((child) => { if (!wanted.has(child)) { child.remove(); } });
@@ -712,7 +711,6 @@
         (shown[0] ? shown[0].btn : queryInput).focus();
       });
 
-      // Waiting rows and decisions are one list for the keyboard, with one tab stop.
       const listButtons = () => Array.from(document.querySelectorAll("#waiting-list .row, #feed .row"));
       function renderSelection() {
         const current = selected && (selected.card || selected.entry).btn;
@@ -746,6 +744,7 @@
       function select(next, open) {
         const previous = selected;
         selected = next;
+        if (next) { wantedDecision = null; }
         if (previous && previous.card && (!next || next.card !== previous.card)) { previous.card.disarm(); }
         renderRecord();
         renderSelection();
@@ -780,7 +779,6 @@
         return list;
       }
       const EARLIER_ROWS = 5;
-      // Order only: the rows came first, the page does not claim that they caused this one.
       function fillEarlier(box, row, ts) {
         const before = Date.parse(ts);
         const list = row.session_id ? entries.filter((e) => e.row.session_id === row.session_id && e.row !== row &&
@@ -870,7 +868,6 @@
           .then(() => done("Copied", "Copied the record to the clipboard."))
           .catch(() => done("Could not copy", "The browser refused the clipboard. Use Export shown rows."));
       });
-      // The rows exactly as the API served them: already redacted, one JSON object per line like doberman log --jsonl.
       function exportRows() {
         if (!shown.length) { return; }
         const blob = new Blob([shown.map((e) => JSON.stringify(e.row)).join("\n") + "\n"], { type: "application/x-ndjson" });
@@ -894,6 +891,7 @@
       const waitingCards = () => Array.from(cards.values()).filter((card) => !card.expired && !card.done);
       function syncCard(card) {
         card.approve.disabled = card.deny.disabled = !isAnswerable(card);
+        card.hold.textContent = card.stale ? "Answering is off: the dashboard server is not responding." : "";
         if (card.approve.disabled) { card.disarm(); }
       }
       const clockLeft = (ms) => {
@@ -901,17 +899,23 @@
         return Math.floor(s / 60) + ":" + pad(s % 60);
       };
 
-      // Two presses, five seconds apart at most. Nothing is sent by the first one.
-      function armable(btn, label, confirmLabel, key, run) {
+      const DOUBLE_CLICK_MS = 500;  // the Windows default
+      function armable(btn, label, confirmLabel, key, run, ready) {
         let timer = null;
+        let armedAt = 0;
         const rest = () => {
           clearInterval(timer);
           btn.dataset.armed = "";
           btn.replaceChildren(label, " ", el("kbd", "", key));
         };
         btn.addEventListener("click", () => {
-          if (btn.dataset.armed === "1") { rest(); run(); return; }
+          if (btn.dataset.armed === "1") {
+            if (performance.now() - armedAt < DOUBLE_CLICK_MS) { return; }
+            rest(); run(); return;
+          }
+          if (ready && !ready()) { return; }
           let left = 5;
+          armedAt = performance.now();
           btn.dataset.armed = "1";
           btn.textContent = confirmLabel + " (" + left + ")";
           timer = setInterval(() => {
@@ -958,15 +962,21 @@
         card.approve = el("button", "btn approve");
         card.deny = el("button", "btn solid deny");
         card.approve.type = card.deny.type = "button";
-        const restApprove = armable(card.approve, "Approve once", "Confirm approve", "A", () => resolve(card, "approved", code && code.value));
-        const restDeny = armable(card.deny, "Deny", "Confirm deny", "D", () => resolve(card, "denied", code && code.value));
+        const restApprove = armable(card.approve, "Approve once", "Confirm approve", "A", () => resolve(card, "approved", code && code.value.trim()), () => {
+          const complete = !code || /^\d{6}$/.test(code.value.trim());
+          card.error.textContent = complete ? "" : "Enter the 6-digit code first.";
+          if (!complete) { code.focus(); }
+          return complete;
+        });
+        const restDeny = armable(card.deny, "Deny", "Confirm deny", "D", () => resolve(card, "denied"));
         card.disarm = () => { restApprove(); restDeny(); };
         const pair = el("div", "pair");
         pair.append(card.approve, card.deny);
         card.error = el("p", "error");
         card.error.setAttribute("role", "alert");
+        card.hold = el("p", "error");
         card.note = el("p", "", "The raw command stays in your terminal. To read it first, leave this alone: the question moves there when the time runs out.");
-        answer.append(pair, card.error, card.note);
+        answer.append(pair, card.hold, card.error, card.note);
         card.answer = answer;
         card.pair = pair;
         card.el.append(body, answer);
@@ -1021,8 +1031,9 @@
         if (code) { body.totp_code = code; }
         api("/api/resolve/" + encodeURIComponent(card.row.id), body).then(() => {
           card.done = true;
-          const said = decision === "approved" ? "Approved - released to the agent." : "Denied - the action was blocked.";
-          card.btn.querySelector(".end").textContent = decision;
+          const said = decision === "denied" ? "Denied - the action was blocked."
+            : code ? "Sent - Doberman checks the code before the action runs." : "Approved - released to the agent.";
+          card.btn.querySelector(".end").textContent = decision === "approved" && code ? "sent" : decision;
           card.answer.replaceChildren(el("p", "", said));
           $("record-empty-title").textContent = said;
           syncWaiting(said);
@@ -1031,14 +1042,15 @@
         }).catch((err) => {
           card.busy = false;
           syncCard(card);
-          card.error.textContent = err.message || "Could not send the answer. Try again.";
+          card.error.textContent = err.name === "TimeoutError" ? "No reply from the dashboard server. The answer may not have arrived."
+            : err.message || "Could not send the answer. Try again.";
           restoreFocus(focused);
           refreshPending();
         });
       }
 
-      // The next approval is never opened in place of one that just left: the buttons would sit under the
-      // same pointer. "Review next" opens it.
+      const SETTLE_MS = 5000;
+      let shownLeftAt = -SETTLE_MS;
       function dropCard(card) {
         const wasShown = selected && selected.card === card;
         const hadFocus = card.el.contains(document.activeElement) || card.btn === document.activeElement ||
@@ -1048,6 +1060,7 @@
         card.el.remove();
         cards.delete(card.row.id);
         if (wasShown) {
+          shownLeftAt = performance.now();
           if (!card.done) { $("record-empty-title").textContent = "That approval is closed"; }
           select(null);
           const left = waitingCards().length;
@@ -1068,10 +1081,10 @@
           syncCard(card);
           return card;
         });
-        syncWaiting(movedText(moved.concat(tickCards())));
-        // A question opens itself only into an empty panel, never over something being read.
+        const swapped = added.length && waitingCards().length === announcedWaiting;
+        syncWaiting(movedText(moved.concat(tickCards())) || (swapped ? "New approval: " + (added[0].row.explanation || actionText(added[0].row)) : ""));
         const fresh = added.find(isAnswerable);
-        if (fresh && !selected && !wantedDecision && waitingCards().length === added.length) { select({ card: fresh }); }
+        if (fresh && !selected && !wantedDecision && performance.now() - shownLeftAt >= SETTLE_MS && waitingCards().length === added.length) { select({ card: fresh }); }
       }
 
       function waitingSentence() {
@@ -1093,7 +1106,6 @@
         if (!selected) { $("next-btn").hidden = !firstAnswerable(); }
         renderSelection();
         if (view === "sessions") { renderSessions(); }
-        // One message says what happened and what is left. Nothing is called clear while a question waits in the terminal.
         const changed = waitingCount !== announcedWaiting;
         announcedWaiting = waitingCount;
         if (!changed && !said) { return; }
@@ -1106,8 +1118,11 @@
         cards.forEach((card) => { if (card.stale !== stale) { card.stale = stale; syncCard(card); } });
         renderGuard();
       }
+      let pendingRequest = null;
       function refreshPending() {
-        return api("/api/pending").then((rows) => { markStale(false); renderPending(rows); }).catch(() => markStale(true));
+        pendingRequest = pendingRequest || api("/api/pending").then((rows) => { markStale(false); renderPending(rows); })
+          .catch(() => markStale(true)).then(() => { pendingRequest = null; });
+        return pendingRequest;
       }
 
       // ---- One status for the page. A broken connection outranks everything; "On guard" needs a known, enforcing dial.
@@ -1143,6 +1158,7 @@
       }
       function setEnforcement(value) {
         enforcement = value;
+        if (!value) { $("where-mode").textContent = "-"; }
         renderGuard();
         $("enforcement-text").textContent = ENFORCEMENT_TEXT[value] || "The current setting could not be read. Trying again.";
         if (!GUARD_TEXT[value] || value === announcedEnforcement) { return; }
@@ -1234,6 +1250,7 @@
       let modes = [];
       let currentMode = null;
       let modeArmTimer = null;
+      let modeArmedAt = 0;
       const chosenMode = () => { const input = document.querySelector("#modes input:checked"); return input ? input.value : currentMode; };
       function modeDirection() {
         const to = modes.indexOf(chosenMode());
@@ -1278,6 +1295,7 @@
         const btn = $("mode-save-btn");
         if (modeDirection() === "lower" && !modeArmTimer) {
           let left = 5;
+          modeArmedAt = performance.now();
           btn.textContent = "Confirm lower (" + left + ")";
           modeArmTimer = setInterval(() => {
             left -= 1;
@@ -1285,9 +1303,11 @@
           }, 1000);
           return;
         }
+        const lowering = modeDirection() === "lower";
+        if (lowering && performance.now() - modeArmedAt < DOUBLE_CLICK_MS) { return; }
         disarmMode();
         const body = { mode: chosenMode() };
-        if ($("mode-code").value) { body.code = $("mode-code").value; }
+        if (lowering && $("mode-code").value) { body.code = $("mode-code").value; }
         btn.disabled = true;
         $("mode-error").textContent = "";
         api("/api/mode", body).then((data) => {
@@ -1310,7 +1330,11 @@
       function renderStats(s) {
         setEnforcement(s.enforcement);
         $("where-mode").textContent = s.mode + (s.enforcement === "enforce" ? ", enforcing" : s.enforcement === "monitor" ? ", monitoring" : ", off");
-        if (s.mode !== currentMode && modes.length && modeDirection() === "none") { currentMode = s.mode; resetModeChange(); }
+        if (s.mode !== currentMode && modes.length) {
+          const editing = modeDirection() !== "none";
+          currentMode = s.mode;
+          if (editing) { syncModeChange(); } else { resetModeChange(); }
+        }
         const n = (value) => (value || 0).toLocaleString("en-US");
         const verdicts = s.verdict_counts || {};
         const pairs = [["Decisions", n(s.total_decisions)], ["Blocked", n(verdicts.BLOCK)], ["Asked first", n(verdicts.AUTH)],
@@ -1388,7 +1412,7 @@
       }
       // EventSource cannot set headers, so this one route takes the token as a query parameter.
       const source = new EventSource("/api/feed?token=" + encodeURIComponent(token));
-      source.addEventListener("open", () => { conn.feed = "open"; renderGuard(); setTimeout(() => { if (!feedLoaded) { feedLoaded = true; renderEmpty(); } }, 600); });
+      source.addEventListener("open", () => { conn.feed = "open"; renderGuard(); setTimeout(() => { if (!feedLoaded) { feedLoaded = true; wantedDecision = null; renderEmpty(); } }, 600); });
       source.addEventListener("error", () => { conn.feed = "dropped"; renderGuard(); });
       source.addEventListener("decision", (event) => {
         let row;
@@ -1424,7 +1448,7 @@
       bindToggle("announce-toggle", "doberman-dash-announce-feed", announceOn, () => {});
       bindToggle("shortcuts-toggle", "doberman-dash-shortcuts-enabled", shortcutsOn, syncKeys);
 
-      // ---- Find or run. Approve and Deny are left out on purpose: they need the record in view.
+      // ---- Find or run
       const palette = $("palette");
       const paletteInput = $("palette-input");
       let options = [];
@@ -1444,7 +1468,6 @@
         const hit = (text) => words.every((word) => text.toLowerCase().indexOf(word) !== -1);
         options = COMMANDS.filter(([name]) => hit(name)).map(([name, run, key]) => ({ name: name, run: run, key: key }));
         if (words.length) {
-          // A bare number, or "decision 4182", names one row; it comes first.
           const id = words[words.length - 1].replace(/^#/, "");
           const named = (e) => String(e.row.id) === id;
           entries.slice().reverse().filter((e) => named(e) || hit(e.text + " " + displayVerdict(e.row)))
@@ -1519,7 +1542,6 @@
         }
         if (!shortcutsOn() || e.ctrlKey || e.metaKey || e.altKey || e.repeat && e.key !== "j" && e.key !== "k") { return; }
         if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement ? document.activeElement.tagName : "")) { return; }
-        // A half-made mode change owns the keyboard until it is saved or cancelled.
         if (view === "protection" && modeDirection() !== "none") { return; }
         if (e.key === "/") { e.preventDefault(); if (view !== "activity") { go("activity"); } if (recordOpen) { setRecordOpen(false); } queryInput.focus(); }
         else if (e.key === "?") { go("settings"); $("keys").scrollIntoView({ block: "nearest" }); }

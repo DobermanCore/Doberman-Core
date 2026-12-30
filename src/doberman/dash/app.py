@@ -45,10 +45,7 @@ never HTTP into the decision path:
   decision-path side, which feeds it through the EXISTING
   :func:`doberman.auth.totp.verify`.
 
-D5 (polish) layers verdict/risk color badges, a mode + enforcement header bar,
-and CSS-only empty states onto this same inline shell - the dark-by-default
-palette is formalized as CSS custom properties. Still no build toolchain, no
-new endpoints, no change to auth/redaction/decision-path behavior.
+The page itself is ``page.html``; its rules are in ``docs/DASHBOARD-DESIGN.md``.
 
 D6 lets the strictness mode itself be changed from the dashboard: ``GET
 /api/mode`` reports the current mode + the four valid names; ``POST
@@ -260,17 +257,11 @@ def _feed_row(row: dict) -> dict:
     explanation) is populated via :func:`doberman.explain.template_explanation`
     for BLOCK/AUTH rows only, and left empty for PASS - a PASS row needs no
     "why", and skipping it keeps the SSE payload small on the (usually
-    dominant) common case. ``with_reasons=False`` because the feed's own
-    glossed ``gloss-list`` (built client-side from ``reason_codes`` below)
-    already carries the reason codes - the "Reasons: ..." clause would just
-    say it twice.
+    dominant) common case. ``with_reasons=False`` because the page lists
+    ``reason_codes`` itself.
 
-    ``headline`` (round 6) is a short, reason-first fragment
-    (:func:`doberman.explain.headline`, e.g. "Recursive delete blocked -
-    shell_exec") the feed shows as the row's COLLAPSED primary line, so eight
-    consecutive BLOCKs no longer all read as the identical opening sentence
-    until expanded - the full ``explanation`` only shows once a row is
-    expanded. Same BLOCK/AUTH-only gating as ``explanation``.
+    ``headline`` is the short, reason-first line shown in the list
+    (:func:`doberman.explain.headline`), under the same BLOCK/AUTH-only gating.
     """
     verdict = row.get("final_verdict")
     show_why = verdict in ("BLOCK", "AUTH")

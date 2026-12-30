@@ -1,9 +1,3 @@
-"""Guards on the dashboard page itself (``src/doberman/dash/page.html``).
-
-CI has no browser, so these pin the few lines of the page that carry a safety or
-an honesty promise. Layout and wording are free to change.
-"""
-
 from __future__ import annotations
 
 import re
@@ -22,7 +16,6 @@ def test_page_is_self_contained(tmp_path):
     page = _render_shell(str(tmp_path))
     assert "%%DASH_" not in page
     assert page.count("data:font/woff2;base64,") == 2
-    # A dashboard for a local security tool must not call out. The SVG namespace is a name.
     remote = re.findall(r"https?://[^\s\"')]+", page)
     assert set(remote) <= {"http://www.w3.org/2000/svg"}
 
@@ -34,9 +27,9 @@ def test_values_never_reach_the_page_as_markup():
 
 def test_an_answer_takes_two_presses():
     arm = _function("armable")
-    assert 'if (btn.dataset.armed === "1") { rest(); run(); return; }' in arm
+    armed = arm[arm.index('if (btn.dataset.armed === "1") {') : arm.index("run();")]
+    assert "if (performance.now() - armedAt < DOUBLE_CLICK_MS) { return; }" in armed
     assert arm.count("run()") == 1
-    # A held key repeats; it may arm a button but not confirm it.
     assert 'if (e.repeat && (e.key === "Enter" || e.key === " ")' in _HTML_SHELL
 
 
@@ -54,7 +47,10 @@ def test_expired_stale_or_sending_approvals_cannot_be_answered():
 
 def test_the_next_approval_never_replaces_the_one_just_answered():
     assert "firstAnswerable" not in _function("dropCard")
-    assert "waitingCards().length === added.length" in _function("renderPending")
+    pending = _function("renderPending")
+    assert "waitingCards().length === added.length" in pending
+    assert "performance.now() - shownLeftAt >= SETTLE_MS" in pending
+    assert "shownLeftAt = performance.now();" in _function("dropCard")
 
 
 def test_lowering_the_mode_is_armed_first_and_leaving_reverts_it():
@@ -70,6 +66,21 @@ def test_code_fields_are_masked():
 def test_on_guard_needs_a_known_enforcing_dial():
     assert 'return GUARD_TEXT[enforcement] || "Connecting";' in _HTML_SHELL
     assert "setEnforcement(null)" in _function("refreshStats")
+    assert "AbortSignal.timeout(" in _function("api")
+
+
+def test_an_approval_that_needs_a_code_is_not_called_approved():
+    assert '"Sent - Doberman checks the code before the action runs."' in _function("resolve")
+    assert "/^\\d{6}$/.test(code.value.trim())" in _function("buildCard")
+
+
+def test_shortcuts_ignore_browser_chords_and_a_half_made_mode_change():
+    assert "if (!shortcutsOn() || e.ctrlKey || e.metaKey || e.altKey" in _HTML_SHELL
+    assert 'if (view === "protection" && modeDirection() !== "none") { return; }' in _HTML_SHELL
+
+
+def test_a_rejected_token_is_forgotten():
+    assert "window.sessionStorage.removeItem(TOKEN_KEY)" in _function("checkHealth")
 
 
 def test_monitor_alerts_and_unrecorded_outcomes_are_not_overstated():

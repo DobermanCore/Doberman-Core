@@ -36,10 +36,11 @@ A session is a row of these marks, oldest on the left.
 
 ## Promises the page must keep
 
-- Approve and Deny each take two presses. A held key never confirms.
+- Approve and Deny each take two presses, at least half a second apart. A held key or a double-click never confirms.
 - A key acts only on the approval that is on screen.
 - A new approval never replaces the one being read or just answered.
 - An approval that has expired, or that the page cannot refresh, cannot be answered.
+- An approval that needs a code cannot be sent without six digits, and is called "sent", not "approved".
 - "On guard" appears only when the server says Doberman is enforcing.
 - An outcome that was not recorded is called "not recorded".
 - Full session ids are not shown. **Copy as JSON** and **Export shown rows** contain the stored, redacted row, which includes the id.
