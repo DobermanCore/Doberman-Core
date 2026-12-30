@@ -1,0 +1,1562 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>%%DASH_PAGE_TITLE%%</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" id="favicon" type="image/png" href="data:image/png;base64,%%DASH_MARK_PNG_B64%%">
+<style>
+  /* Colour is a signal: green, amber and red mean PASS, AUTH and BLOCK and
+     appear nowhere else. The shell is graphite. Design rules: docs/DASHBOARD-DESIGN.md */
+  @font-face { font-family: Archivo; font-weight: 100 900; font-display: swap;
+    src: url(data:font/woff2;base64,%%DASH_FONT_SANS_B64%%) format("woff2"); }
+  @font-face { font-family: "JetBrains Mono"; font-weight: 100 800; font-display: swap;
+    src: url(data:font/woff2;base64,%%DASH_FONT_MONO_B64%%) format("woff2"); }
+  :root {
+    color-scheme: light dark;
+    --rail: light-dark(#f1f1ef, #101010);
+    --bg: light-dark(#fbfbfa, #151514);
+    --panel: light-dark(#ffffff, #1a1a19);
+    --raise: light-dark(#f0f0ed, #222221);
+    --sel: light-dark(#e7e7e3, #2a2a28);
+    --ink: light-dark(#1a1a18, #ececea);
+    --ink-2: light-dark(#52524e, #ababa6);
+    --ink-3: light-dark(#63635e, #969691);
+    --line: light-dark(rgb(26 26 24 / .11), rgb(236 236 234 / .09));
+    --line-2: light-dark(rgb(26 26 24 / .24), rgb(236 236 234 / .2));
+    --edge: light-dark(#85857f, #72726d);
+    --pass: light-dark(#1b7a3d, #56c27b);
+    --auth: light-dark(#855300, #eab04a);
+    --block: light-dark(#b9231b, #f4675d);
+    --ambient: light-dark(#8b3a86, #d58ad0);
+    --auth-bg: light-dark(#fdf5e4, #211c12);
+    --auth-sel: light-dark(#f7e6c2, #3a2e18);
+    --sans: Archivo, system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+    --ease: cubic-bezier(.22, 1, .36, 1);
+  }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+  *, ::before, ::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 400 13px/20px var(--sans);
+    font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  button, input { font: inherit; color: inherit; }
+  button { background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
+  button:disabled { cursor: default; opacity: .5; }
+  h1, h2, h3, p, dl, dd, ul { margin: 0; padding: 0; }
+  ul { list-style: none; }
+  ::selection { background: var(--sel); }
+  ::placeholder { color: var(--ink-3); opacity: 1; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+  [tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
+  * { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  code, kbd, .mono { font: 400 12px/20px var(--mono); font-variant-ligatures: none; }
+  .dim { color: var(--ink-2); }
+  .faint { color: var(--ink-3); }
+  kbd { font-size: 11px; line-height: 16px; color: var(--ink-3); border: 1px solid var(--line-2); border-radius: 4px;
+    padding: 0 4px; min-width: 18px; text-align: center; display: inline-block; }
+  .pass { color: var(--pass); } .auth { color: var(--auth); } .block { color: var(--block); } .alert { color: var(--ambient); }
+  .gate { width: 28px; height: 12px; flex: none; stroke: currentColor; stroke-width: 1.75; fill: none; }
+  .icon { width: 16px; height: 16px; flex: none; stroke: currentColor; stroke-width: 1.5; fill: none; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 12px;
+    border-radius: 6px; border: 1px solid var(--edge); font-weight: 500; white-space: nowrap;
+    transition: background-color .12s var(--ease); }
+  .btn:hover:not(:disabled) { background: var(--raise); }
+  .btn.solid { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+  .btn.solid:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 86%, var(--bg)); }
+  .btn.solid kbd { color: inherit; border-color: currentColor; }
+  .btn.small { height: 28px; padding: 0 10px; font-weight: 400; }
+  .btn[data-armed="1"] { background: var(--auth-sel); border-color: var(--auth); color: var(--ink); }
+  .btn.solid[data-armed="1"] { background: var(--ink); color: var(--bg); outline: 2px solid var(--auth); outline-offset: 1px; }
+  .link { color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+  .link:hover { color: var(--ink); text-decoration-color: currentColor; }
+  .field { height: 36px; border: 1px solid var(--edge); border-radius: 6px; background: var(--bg); padding: 0 10px; }
+  .error { color: var(--block); }
+  .error:empty { display: none; }
+
+  /* Shell */
+  .app { display: grid; height: 100dvh; grid-template: auto minmax(0, 1fr) / 200px minmax(0, 1fr) 400px; }
+  .rail { grid-row: 1 / 3; background: var(--rail); border-right: 1px solid var(--line); display: flex;
+    flex-direction: column; padding: 12px 8px; min-height: 0; overflow: auto; }
+  .brand { display: flex; align-items: center; gap: 8px; padding: 0 8px 16px; font-weight: 600; font-size: 14px; }
+  .brand img { width: 20px; height: 20px; }
+  .jump { display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 8px; width: 100%;
+    flex: none; margin-bottom: 12px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--bg); color: var(--ink-3); }
+  .nav a { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; margin-bottom: 2px; border-radius: 6px;
+    color: var(--ink-2); text-decoration: none; transition: background-color .12s var(--ease); }
+  .nav a:hover { background: var(--raise); }
+  .nav a[aria-current="page"] { background: var(--sel); color: var(--ink); font-weight: 500; }
+  .nav .count { margin-left: auto; font: 500 12px/16px var(--mono); color: var(--auth); }
+  .where { margin-top: auto; padding: 12px 8px 0; border-top: 1px solid var(--line); }
+  .where dt { color: var(--ink-3); font-size: 12px; line-height: 16px; }
+  .where dd { margin-bottom: 8px; overflow-wrap: anywhere; }
+  #where-mode::first-letter { text-transform: uppercase; }
+  .strip { display: none; }
+  #note { grid-column: 2 / -1; padding: 8px 16px; background: var(--raise); border-bottom: 1px solid var(--line-2); }
+  .view { grid-row: 2; }
+
+  /* Activity: the list */
+  .list { grid-column: 2; display: flex; flex-direction: column; min-width: 0; container-type: inline-size; }
+  .bar { display: flex; gap: 8px; align-items: center; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--line); flex: none; }
+  .query { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px;
+    border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); }
+  .query:focus-within { outline: 2px solid var(--ink); outline-offset: 1px; }
+  .query input { flex: 1; min-width: 0; border: 0; outline: 0; padding: 0; background: none; font: 400 12px/20px var(--mono); }
+  .query input::-webkit-search-cancel-button { display: none; }
+  .seg { display: flex; border: 1px solid var(--edge); border-radius: 6px; overflow: hidden; flex: none; }
+  .seg button { height: 30px; padding: 0 10px; color: var(--ink-2); border-right: 1px solid var(--line-2); }
+  .seg button:last-child { border-right: 0; }
+  .seg button:hover { background: var(--raise); }
+  .seg button[aria-pressed="true"] { background: var(--sel); color: var(--ink); font-weight: 500; }
+  .seg button:focus-visible { outline-offset: -2px; }
+  .scroll { overflow: auto; flex: 1; min-height: 0; }
+  .waiting { border-bottom: 1px solid var(--line-2); }
+  .waiting.live { background: var(--auth-bg); }
+  .waiting-head { display: flex; align-items: baseline; gap: 12px; padding: 8px 16px; }
+  .waiting-head h2 { font-size: 13px; line-height: 20px; font-weight: 500; }
+  .day { position: sticky; top: 0; z-index: 1; background: var(--bg); padding: 12px 16px 4px; color: var(--ink-3);
+    font-size: 12px; line-height: 16px; }
+  .row { display: grid; grid-template-columns: 28px 44px minmax(0, 1fr) 128px 76px 56px; gap: 12px; align-items: center;
+    width: 100%; height: 32px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+  .row:hover { background: var(--raise); }
+  .row[aria-current="true"] { background: var(--sel); }
+  .row:focus-visible { outline-offset: -2px; }
+  .row .v { font: 500 12px/20px var(--mono); }
+  .row .what, .row .end, .row .ses { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .end { color: var(--ink-2); }
+  .row .t { text-align: right; white-space: nowrap; }
+  .row.quiet .what { color: var(--ink-2); }
+  .row .critical { color: var(--block); font-weight: 500; }
+  .waiting .row { height: 40px; border-bottom: 0; border-top: 1px solid var(--line); }
+  .waiting .row:hover, .waiting .row[aria-current="true"] { background: var(--auth-sel); }
+  .waiting .row .end { font: 400 12px/20px var(--mono); color: var(--ink); }
+  .waiting .row.expired { background: var(--bg); color: var(--ink-2); }
+  .waiting .row.expired .end { font: inherit; color: var(--ink-2); }
+  @container (max-width: 720px) {
+    .row { grid-template-columns: 28px 44px minmax(0, 1fr) 120px 56px; }
+    .row .ses { display: none; }
+  }
+  .row.arrived { animation: arrive .2s var(--ease); }
+  @keyframes arrive { from { opacity: 0; transform: translateY(-4px); } }
+  .empty { padding: 32px 16px; max-width: 60ch; color: var(--ink-2); }
+  .empty b { display: block; color: var(--ink); font-weight: 500; }
+  .empty button { margin-top: 12px; }
+  .foot { display: flex; gap: 16px; align-items: center; min-height: 32px; padding: 0 16px; border-top: 1px solid var(--line);
+    color: var(--ink-3); font-size: 12px; flex: none; }
+  .foot .right { margin-left: auto; }
+
+  /* Activity: the record */
+  .record { grid-column: 3; border-left: 1px solid var(--line); background: var(--panel); display: flex;
+    flex-direction: column; min-width: 0; min-height: 0; }
+  .record .bar { justify-content: space-between; }
+  .record .bar h2 { font-size: 13px; font-weight: 400; color: var(--ink-2); }
+  .record .bar div { display: flex; gap: 8px; }
+  .entry { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .entry-body { overflow: auto; flex: 1; min-height: 0; padding: 20px 20px 32px; }
+  .verdict { display: flex; align-items: center; gap: 10px; font: 500 12px/20px var(--mono); }
+  .verdict .right { margin-left: auto; }
+  .entry h3 { font-size: 18px; line-height: 26px; font-weight: 500; margin-top: 12px; text-wrap: pretty; overflow-wrap: anywhere; }
+  .entry h4 { font-size: 13px; line-height: 20px; font-weight: 500; margin: 24px 0 8px; }
+  .entry .why { margin-top: 8px; color: var(--ink-2); text-wrap: pretty; }
+  .reasons-list li { padding: 8px 0; border-top: 1px solid var(--line); }
+  .reasons-list code { display: block; font-weight: 500; overflow-wrap: anywhere; }
+  .reasons-list span { color: var(--ink-2); }
+  .facts { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 4px 12px; }
+  .facts dt { color: var(--ink-2); }
+  .facts dd { overflow-wrap: anywhere; }
+  .earlier button { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; min-height: 28px; }
+  .earlier button:hover { background: var(--raise); }
+  .earlier .what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .answer { padding: 16px 20px; border-top: 1px solid var(--line-2); flex: none; }
+  .answer label { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .answer input { width: 128px; font: 500 14px/20px var(--mono); letter-spacing: .2em; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .answer p { margin-top: 10px; color: var(--ink-2); font-size: 12px; line-height: 18px; }
+  .answer .error { font-size: 13px; color: var(--block); }
+
+  /* Sessions, Protection, Settings */
+  .page { grid-column: 2 / -1; overflow: auto; padding: 24px 32px 48px; }
+  .page h1 { font-size: 20px; line-height: 28px; font-weight: 500; }
+  .page h2 { font-size: 15px; line-height: 24px; font-weight: 500; margin: 36px 0 8px; }
+  .page p { color: var(--ink-2); max-width: 68ch; }
+  .page h1 + p { margin-top: 4px; }
+  .rules { border-top: 1px solid var(--line-2); max-width: 760px; }
+  .rules > * { border-bottom: 1px solid var(--line); }
+  .key { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 16px; color: var(--ink-2); }
+  .key span { display: inline-flex; gap: 8px; align-items: center; }
+  #session-list { margin-top: 20px; max-width: 1080px; }
+  .session { display: grid; grid-template-columns: 112px 96px minmax(0, 1fr) 208px 56px; gap: 16px; align-items: center;
+    width: 100%; height: 48px; padding: 0 8px; }
+  .session:hover { background: var(--raise); }
+  .session .id { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .session .t { text-align: right; }
+  .track { display: flex; overflow: hidden; justify-content: flex-end; }
+  .track.long { mask: linear-gradient(90deg, transparent, #000 32px); }
+  .mode { display: grid; grid-template-columns: 16px 96px minmax(0, 1fr); gap: 12px; padding: 12px 8px; cursor: pointer; }
+  .mode:hover, .mode:has(:checked) { background: var(--raise); }
+  .mode:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: -2px; }
+  .mode input { accent-color: var(--ink); margin: 3px 0 0; outline: 0; align-self: start; }
+  .mode b { font-weight: 500; text-transform: capitalize; }
+  #mode-change { max-width: 760px; padding: 16px 8px; border-bottom: 1px solid var(--line-2); }
+  #mode-change label { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+  #mode-change .actions { display: flex; gap: 8px; margin-top: 16px; }
+  .reason { display: grid; grid-template-columns: 240px minmax(0, 1fr) 48px; gap: 16px; padding: 8px; }
+  .reason .n { text-align: right; }
+  .reason code { overflow-wrap: anywhere; }
+  .totals { display: grid; grid-template-columns: 240px minmax(0, 1fr); }
+  .totals dt, .totals dd { padding: 6px 8px; }
+  .pref { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 12px 8px; }
+  .pref input { width: 16px; height: 16px; accent-color: var(--ink); }
+  .keys { display: grid; grid-template-columns: 112px minmax(0, 1fr); }
+  .keys dt, .keys dd { padding: 6px 8px; }
+  .keys.off .single { opacity: .5; }
+
+  /* Find or run */
+  #palette { width: min(560px, calc(100vw - 32px)); margin: 12vh auto auto; padding: 0; border: 1px solid var(--line-2);
+    border-radius: 12px; background: var(--panel); color: var(--ink); box-shadow: 0 16px 48px rgb(0 0 0 / .24); }
+  #palette::backdrop { background: rgb(0 0 0 / .32); }
+  #palette input { width: 100%; height: 48px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--line-2); outline: 0;
+    background: none; font-size: 15px; }
+  #palette ul { max-height: 336px; overflow: auto; padding: 4px; }
+  #palette li { display: flex; align-items: center; gap: 12px; min-height: 36px; padding: 0 12px; border-radius: 8px; cursor: pointer; }
+  #palette li[aria-selected="true"] { background: var(--sel); }
+  #palette li .right { margin-left: auto; color: var(--ink-3); }
+  #palette p { padding: 16px; color: var(--ink-2); }
+
+  .narrow-only { display: none; }
+  @media (max-width: 1180px) {
+    .app { grid-template-columns: 200px minmax(0, 1fr); }
+    .record { position: fixed; inset: 0 0 0 auto; width: min(440px, 100vw); z-index: 5; box-shadow: -12px 0 32px rgb(0 0 0 / .18); }
+    .app:not(.open) .record { display: none; }
+    .narrow-only { display: inline-flex; }
+  }
+  @media (max-width: 720px) {
+    .app { grid-template: auto auto minmax(0, 1fr) 56px / minmax(0, 1fr); }
+    .app > .strip { display: flex; justify-content: space-between; gap: 16px; padding: 8px 16px; background: var(--rail);
+      border-bottom: 1px solid var(--line); grid-row: 1; }
+    .strip .project { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #note { grid-column: 1; grid-row: 2; }
+    .view { grid-row: 3; grid-column: 1; }
+    .rail { grid-row: 4; flex-direction: row; padding: 0; border: 0; border-top: 1px solid var(--line); overflow: visible; }
+    .brand, .jump, .where { display: none; }
+    .nav { display: grid; grid-template-columns: repeat(4, 1fr); width: 100%; }
+    .nav a { flex-direction: column; justify-content: center; gap: 2px; height: 56px; margin: 0; font-size: 12px; line-height: 16px;
+      border-radius: 0; position: relative; }
+    .nav a:hover, .nav a[aria-current="page"] { background: none; }
+    .nav .count { position: absolute; top: 6px; left: calc(50% + 14px); }
+    .record { inset: 0; width: 100%; border: 0; }
+    .bar { height: 60px; }
+    .query { height: 44px; }
+    .query kbd, .answer kbd { display: none; }
+    .query input { font-size: 16px; }
+    .seg button { height: 42px; }
+    .row { grid-template: 20px 18px / 28px minmax(0, 1fr) auto; height: 56px; align-content: center; gap: 0 12px; }
+    .waiting .row { height: 60px; }
+    .row .v { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .row .gate { grid-row: 1 / 3; }
+    .row .what { grid-area: 1 / 2; }
+    .row .t { grid-area: 1 / 3; }
+    .row:has(.end:empty) .what, .row:has(.end:empty) .t { grid-row: 1 / 3; }
+    .row .end { grid-area: 2 / 2 / 3 / 4; font-size: 12px; line-height: 18px; }
+    .foot { min-height: 44px; }
+    .foot .link, .btn, .btn.small, .field { min-height: 44px; }
+    .field, .answer input { font-size: 16px; }
+    .earlier button { min-height: 44px; }
+    .page { padding: 16px 16px 32px; }
+    .session { grid-template-columns: 84px minmax(0, 1fr) 40px; grid-template-rows: 24px 20px; height: 64px; align-content: center; gap: 0 12px; }
+    .session .role { display: none; }
+    .session .sum { grid-area: 2 / 1 / 3 / 4; }
+    .mode { grid-template-columns: 16px 80px minmax(0, 1fr); }
+    #mode-change label { flex-wrap: wrap; }
+    .reason { grid-template-columns: minmax(0, 1fr) 40px; gap: 0 12px; }
+    .reason .m { grid-area: 2 / 1 / 3 / 3; }
+    .totals { grid-template-columns: 1fr auto; }
+    .pref { min-height: 44px; }
+  }
+  @media (pointer: coarse) {
+    .nav a, .row, .btn, .btn.small, .field, .earlier button, .foot .link, .jump, .query { min-height: 44px; }
+    .seg button { min-height: 42px; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+  <div id="announcer" class="sr-only" aria-live="polite"></div>
+  <svg hidden aria-hidden="true">
+    <symbol id="g-PASS" viewBox="0 0 28 12"><path d="M0 6H28M17 0V3M17 9V12"/></symbol>
+    <symbol id="g-AUTH" viewBox="0 0 28 12"><path d="M0 6H10M17 0V12"/></symbol>
+    <symbol id="g-BLOCK" viewBox="0 0 28 12"><path d="M0 6H17"/><path d="M17 0V12" stroke-width="3.5"/></symbol>
+    <symbol id="g-ALERT" viewBox="0 0 28 12"><path d="M0 6H28" stroke-dasharray="4 3"/><path d="M17 0V3M17 9V12"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 16 16"><path d="M2 4h12M2 8h12M2 12h7"/></symbol>
+    <symbol id="i-sessions" viewBox="0 0 16 16"><path d="M2 4h12M2 12h12"/><circle cx="5" cy="4" r="1.75"/><circle cx="11" cy="12" r="1.75"/></symbol>
+    <symbol id="i-protection" viewBox="0 0 16 16"><path d="M8 1.75 13.250 4v4c0 3-2.2 5.3-5.250 6.250C4.950 13.300 2.750 11 2.750 8V4z"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 16 16"><path d="M2 5h5M11 5h3M2 11h3M9 11h5"/><circle cx="9" cy="5" r="2"/><circle cx="7" cy="11" r="2"/></symbol>
+  </svg>
+  <div class="app" id="app">
+    <div class="strip" id="strip"><span class="mono project">%%DASH_PROJECT_NAME%%</span><span class="guard-label">Connecting</span></div>
+    <nav class="rail" id="rail" aria-label="Main">
+      <div class="brand"><img src="data:image/png;base64,%%DASH_MARK_PNG_B64%%" alt="">Doberman</div>
+      <button type="button" class="jump" id="jump-btn">Find or run <kbd>Ctrl K</kbd></button>
+      <div class="nav" id="nav">
+        <a href="?view=activity" data-view="activity"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Activity<span class="count" id="nav-count" hidden></span></a>
+        <a href="?view=sessions" data-view="sessions"><svg class="icon" aria-hidden="true"><use href="#i-sessions"/></svg>Sessions</a>
+        <a href="?view=protection" data-view="protection"><svg class="icon" aria-hidden="true"><use href="#i-protection"/></svg>Protection</a>
+        <a href="?view=settings" data-view="settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>Settings</a>
+      </div>
+      <dl class="where">
+        <dt>Project</dt><dd class="mono">%%DASH_PROJECT_NAME%%</dd>
+        <dt>Mode</dt><dd id="where-mode">-</dd>
+        <dt>Status</dt><dd class="guard-label" id="guard-label">Connecting</dd>
+      </dl>
+    </nav>
+    <p id="note" hidden></p>
+    <main class="view list" id="view-activity">
+      <h1 class="sr-only">Activity</h1>
+      <div class="bar">
+        <label class="query"><span class="faint">Filter</span><input type="search" id="query" autocomplete="off" spellcheck="false" placeholder="verdict:block reason:secret"><kbd>/</kbd></label>
+        <div class="seg" role="group" aria-label="Which decisions to list">
+          <button type="button" id="base-review" aria-pressed="true">Needs review</button><button type="button" id="base-all" aria-pressed="false">All</button>
+        </div>
+      </div>
+      <div class="scroll" id="scroll">
+        <section class="waiting" id="waiting" aria-labelledby="waiting-heading">
+          <div class="waiting-head"><h2 id="waiting-heading" tabindex="-1">Waiting on you</h2><span class="dim" id="waiting-count">nothing right now</span></div>
+          <ul id="waiting-list"></ul>
+        </section>
+        <ul id="feed" aria-label="Decisions, newest first"></ul>
+        <div class="empty" id="feed-empty"><b id="empty-title"></b><span id="empty-text"></span><br><button type="button" class="btn small" id="empty-btn"></button></div>
+      </div>
+      <div class="foot"><span id="feed-count"></span><span class="right"><button type="button" class="link" id="export-btn">Export shown rows</button></span></div>
+    </main>
+    <aside class="view record" id="record" aria-labelledby="record-title">
+      <div class="bar"><h2 id="record-title" tabindex="-1">Record</h2><div>
+        <button type="button" class="btn small" id="copy-btn">Copy as JSON</button><button type="button" class="btn small narrow-only" id="close-btn">Close</button></div></div>
+      <div class="entry" id="record-decision" hidden></div>
+      <div id="record-approvals" style="display: contents"></div>
+      <div class="empty" id="record-empty"><b id="record-empty-title">Nothing selected</b><span id="record-empty-text">Pick a row to see why Doberman decided what it did.</span><br><button type="button" class="btn small" id="next-btn" hidden>Review next</button></div>
+    </aside>
+    <main class="view page" id="view-sessions" hidden>
+      <h1 tabindex="-1">Sessions</h1>
+      <p>Each line is one agent session, oldest action on the left. <span id="session-window"></span></p>
+      <div class="key">
+        <span><svg class="gate pass" aria-hidden="true"><use href="#g-PASS"/></svg>passed</span>
+        <span><svg class="gate auth" aria-hidden="true"><use href="#g-AUTH"/></svg>asked first</span>
+        <span><svg class="gate block" aria-hidden="true"><use href="#g-BLOCK"/></svg>blocked</span>
+        <span><svg class="gate alert" aria-hidden="true"><use href="#g-ALERT"/></svg>seen, not enforced</span>
+      </div>
+      <ul class="rules" id="session-list"></ul>
+      <p class="empty" id="session-empty">No agent session is recorded yet.</p>
+    </main>
+    <main class="view page" id="view-protection" hidden>
+      <h1 tabindex="-1">Protection</h1>
+      <p id="enforcement-text">Reading the current setting.</p>
+      <h2 id="mode-heading">Mode</h2>
+      <div class="rules" id="modes" role="radiogroup" aria-labelledby="mode-heading"></div>
+      <div id="mode-change" hidden>
+        <p id="mode-hint"></p>
+        <label id="mode-code-row">2FA code or Doberman password <input class="field" id="mode-code" type="password" autocomplete="off"></label>
+        <div class="actions"><button type="button" class="btn solid" id="mode-save-btn">Save</button><button type="button" class="btn" id="mode-cancel-btn">Cancel</button></div>
+        <p class="error" id="mode-error" role="alert"></p>
+      </div>
+      <p style="margin-top: 12px">Hard blocks (secrets, destructive commands, protected paths) stay in force in every mode. Raising the mode is free. Lowering it needs a code and is written to the policy ledger.</p>
+      <h2>On record in this project</h2>
+      <dl class="rules totals" id="totals"></dl>
+      <h2>Most frequent reasons</h2>
+      <ul class="rules" id="reasons"></ul>
+      <p id="reasons-empty">No reasons recorded yet.</p>
+    </main>
+    <main class="view page" id="view-settings" hidden>
+      <h1 tabindex="-1">Settings</h1>
+      <p>These are saved in this browser. They do not change what Doberman blocks.</p>
+      <div class="rules" style="margin-top: 20px">
+        <div class="pref"><span id="theme-label">Theme</span><div class="seg" id="theme" role="group" aria-labelledby="theme-label"><button type="button" data-theme-choice="">System</button><button type="button" data-theme-choice="light">Light</button><button type="button" data-theme-choice="dark">Dark</button></div></div>
+        <label class="pref">Read new decisions aloud to screen readers<input type="checkbox" id="announce-toggle"></label>
+        <label class="pref">Single-key shortcuts<input type="checkbox" id="shortcuts-toggle"></label>
+      </div>
+      <h2>Keyboard</h2>
+      <dl class="rules keys" id="keys">
+        <dt><kbd>Ctrl K</kbd></dt><dd>Find a decision or run a command</dd>
+        <dt><kbd>&uarr;</kbd> <kbd>&darr;</kbd></dt><dd>Move through the list</dd>
+        <dt><kbd>Enter</kbd></dt><dd>Open the record</dd>
+        <dt><kbd>Esc</kbd></dt><dd>Close the record, or clear the filter</dd>
+        <dt class="single"><kbd>A</kbd></dt><dd class="single">Arm Approve on the approval you can see, then Enter to confirm</dd>
+        <dt class="single"><kbd>D</kbd></dt><dd class="single">Arm Deny on the approval you can see, then Enter to confirm</dd>
+        <dt class="single"><kbd>/</kbd></dt><dd class="single">Filter the list</dd>
+        <dt class="single"><kbd>J</kbd> <kbd>K</kbd></dt><dd class="single">Move through the list</dd>
+        <dt class="single"><kbd>1</kbd> to <kbd>4</kbd></dt><dd class="single">Switch view</dd>
+        <dt class="single"><kbd>R</kbd></dt><dd class="single">Refresh</dd>
+        <dt class="single"><kbd>?</kbd></dt><dd class="single">Show this list</dd>
+      </dl>
+      <h2>Filters</h2>
+      <p>Combine words with <code>verdict:</code> <code>session:</code> <code>reason:</code> <code>action:</code> <code>risk:</code> <code>role:</code>. Put a minus in front to leave rows out: <code>-reason:unknown_destination</code>.</p>
+      <h2>About this page</h2>
+      <p>It is served from this computer and loads nothing from the internet. Raw commands, file contents and secrets are never sent to it. <span id="version"></span></p>
+    </main>
+  </div>
+  <dialog id="palette" aria-label="Find or run">
+    <input id="palette-input" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-label="Find a decision or run a command" autocomplete="off" spellcheck="false" placeholder="Find a decision or run a command">
+    <ul id="palette-list" role="listbox" aria-label="Results"></ul>
+    <p id="palette-empty" hidden>Nothing matches.</p>
+  </dialog>
+  <script>
+    (function () {
+      "use strict";
+      const BASE_TITLE = %%DASH_JS_TITLE_JSON%%;
+      // The same dict doberman.explain uses, so the meaning of a code has one source.
+      const REASON_DESCRIPTIONS = %%DASH_REASON_DESCRIPTIONS_JSON%%;
+      const $ = (id) => document.getElementById(id);
+
+      // Everything an agent can influence reaches the page through textContent.
+      function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) { node.className = className; }
+        if (text != null) { node.textContent = text; }
+        return node;
+      }
+      function gate(kind) {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+        svg.setAttribute("class", "gate " + kind.toLowerCase());
+        svg.setAttribute("aria-hidden", "true");
+        use.setAttribute("href", "#g-" + kind);
+        svg.appendChild(use);
+        return svg;
+      }
+      // Localstorage throws outright in some privacy modes; a preference then lasts for the page load.
+      const memory = {};
+      const store = {
+        get(key) { try { return window.localStorage.getItem(key); } catch (e) { return memory[key] || null; } },
+        set(key, value) { memory[key] = value; try { window.localStorage.setItem(key, value); } catch (e) { /* kept in memory */ } }
+      };
+
+      let lastAnnounced = "";
+      function announce(message) {
+        if (message === lastAnnounced) { return; }
+        lastAnnounced = message;
+        $("announcer").textContent = message;
+      }
+
+      // ---- Token: out of the address bar at once, per-tab storage so a reload still works.
+      const TOKEN_KEY = "doberman-dash-token";
+      const params = new URLSearchParams(window.location.search);
+      let token = params.get("token") || "";
+      try {
+        if (token) { window.sessionStorage.setItem(TOKEN_KEY, token); }
+        else { token = window.sessionStorage.getItem(TOKEN_KEY) || ""; }
+      } catch (e) { /* no storage: this load works, a reload will not */ }
+      params.delete("token");
+      window.history.replaceState({}, "", window.location.pathname + (params.toString() ? "?" + params : ""));
+
+      function api(path, body) {
+        const options = { headers: { "Authorization": "Bearer " + token } };
+        if (body) {
+          options.method = "POST";
+          options.headers["Content-Type"] = "application/json";
+          options.body = JSON.stringify(body);
+        }
+        return fetch(path, options).then((res) => res.json().catch(() => ({})).then((data) => {
+          if (res.ok) { return data; }
+          const error = new Error((data && data.error) || "request failed (status " + res.status + ")");
+          error.status = res.status;
+          throw error;
+        }));
+      }
+
+      // ---- Words for what the log recorded. Unknown is said, never guessed.
+      const RISKS = ["low", "medium", "high", "critical"];
+      const isAmbient = (row) => Boolean(row.source_context) && row.source_context.indexOf("ambient:") === 0;
+      // A monitor alert was seen after the fact and never enforced, so it must not read as a BLOCK or an AUTH.
+      function displayVerdict(row) {
+        if (isAmbient(row) && row.verdict !== "PASS") { return "ALERT"; }
+        return ["PASS", "AUTH", "BLOCK"].indexOf(row.verdict) === -1 ? "ALERT" : row.verdict;
+      }
+      const actionText = (row) => (row.action_type || "action") + (row.target_path_class ? ", " + row.target_path_class : "");
+      const headline = (row) => row.headline || row.explanation || actionText(row);
+      const knownRole = (role) => (role && role !== "unknown" ? role : "");
+      function outcome(row) {
+        if (displayVerdict(row) === "ALERT") { return "not enforced"; }
+        if (row.verdict === "PASS") { return ""; }
+        if (row.auth_path === "host_hook_monitor") { return "let through (monitor)"; }
+        if (row.verdict === "BLOCK") { return ""; }
+        if (row.human_confirmed == null) { return "outcome not recorded"; }
+        // 0 covers a denial and a timeout alike, so it does not claim either.
+        if (!row.human_confirmed) { return "not approved by you"; }
+        return row.auth_path === "proxy_elevation" || row.auth_path === "proxy_post_approval_gate"
+          ? "approved, then refused" : "approved by you";
+      }
+      const TIER_ASKS = {
+        soft_confirm: "your confirmation",
+        local_auth: "your confirmation",
+        two_factor: "6-digit code",
+        role_elevation: "6-digit code (temporary extra access)"
+      };
+
+      // Short labels only: a full session id never reaches the DOM. Two ids that shorten alike are numbered.
+      const sessionLabels = new Map();
+      function sessionLabel(id) {
+        if (!id) { return "none"; }
+        if (!sessionLabels.has(id)) {
+          const used = Array.from(sessionLabels.values());
+          const short = id.slice(0, 8);
+          let label = short;
+          for (let n = 2; used.indexOf(label) !== -1; n += 1) { label = short + "~" + n; }
+          sessionLabels.set(id, label);
+        }
+        return sessionLabels.get(id);
+      }
+
+      // ---- Time
+      const pad = (n) => String(n).padStart(2, "0");
+      const clock = (d) => pad(d.getHours()) + ":" + pad(d.getMinutes());
+      const dateKey = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+      function shortAge(ts) {
+        const then = new Date(ts);
+        if (isNaN(then)) { return "-"; }
+        const minutes = Math.floor(Math.max(0, Date.now() - then) / 60000);
+        if (dateKey(then) !== dateKey(new Date()) && minutes >= 60) { return clock(then); }
+        return minutes < 1 ? "now" : minutes < 60 ? minutes + "m" : Math.floor(minutes / 60) + "h";
+      }
+      function fullTime(ts) {
+        const d = new Date(ts);
+        if (isNaN(d)) { return "not recorded"; }
+        return dateKey(d) + " " + clock(d) + ":" + pad(d.getSeconds()) + " local, " +
+          d.toISOString().slice(11, 19) + " UTC";
+      }
+      function dayName(ts) {
+        const d = new Date(ts);
+        if (isNaN(d)) { return "No time recorded"; }
+        const now = new Date();
+        if (dateKey(d) === dateKey(now)) { return "Today"; }
+        if (dateKey(d) === dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) { return "Yesterday"; }
+        return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+      }
+
+      // ---- State. The view, the filter and the open decision live in the URL.
+      const VIEWS = ["activity", "sessions", "protection", "settings"];
+      const MAX_ROWS = 200;
+      const entries = [];           // oldest first
+      const seenIds = new Set();    // a reconnect replays the backfill
+      const cards = new Map();      // approval id -> card
+      let droppedRows = 0;
+      let view = "activity";
+      let showAll = false;
+      let selected = null;          // {card} | {entry} | null
+      let recordOpen = false;       // only matters while the record is an overlay
+      const narrow = window.matchMedia("(max-width: 1180px)");
+      const app = $("app");
+      const queryInput = $("query");
+
+      function writeUrl(push) {
+        const next = new URLSearchParams();
+        if (view !== "activity") { next.set("view", view); }
+        if (queryInput.value.trim()) { next.set("q", queryInput.value.trim()); }
+        if (showAll) { next.set("all", "1"); }
+        if (selected && selected.entry && selected.entry.row.id != null) { next.set("decision", selected.entry.row.id); }
+        const url = window.location.pathname + (next.toString() ? "?" + next : "");
+        if (url === window.location.pathname + window.location.search) { return; }
+        window.history[push ? "pushState" : "replaceState"]({}, "", url);
+      }
+      let wantedDecision = null;
+      function readUrl() {
+        const now = new URLSearchParams(window.location.search);
+        queryInput.value = now.get("q") || "";
+        showAll = now.get("all") === "1";
+        wantedDecision = now.get("decision");
+        const found = entries.find((entry) => String(entry.row.id) === wantedDecision);
+        if (found) { select({ entry: found }); }
+        setView(VIEWS.indexOf(now.get("view")) === -1 ? "activity" : now.get("view"));
+        renderList();
+      }
+
+      function setView(name, focus) {
+        if (view === "protection" && name !== view) { resetModeChange(); }
+        view = name;
+        VIEWS.forEach((v) => { $("view-" + v).hidden = v !== name; });
+        $("record").hidden = name !== "activity";
+        document.querySelectorAll("#nav a").forEach((a) => {
+          if (a.dataset.view === name) { a.setAttribute("aria-current", "page"); } else { a.removeAttribute("aria-current"); }
+        });
+        setRecordOpen(recordOpen && name === "activity");
+        if (name === "sessions") { renderSessions(); }
+        if (focus) { $("view-" + name).querySelector("h1[tabindex]")?.focus(); }
+      }
+      function go(name) { setView(name, true); writeUrl(true); }
+
+      // As an overlay the record covers the list, so the rest goes inert behind it.
+      function setRecordOpen(open) {
+        recordOpen = open;
+        app.classList.toggle("open", open);
+        const covered = open && narrow.matches;
+        ["view-activity", "rail", "strip"].forEach((id) => { $(id).inert = covered; });
+      }
+      const recordVisible = () => view === "activity" && (!narrow.matches || recordOpen);
+      narrow.addEventListener("change", () => setRecordOpen(recordOpen));
+
+      // ---- Filter language: key:value pairs, a leading minus excludes, anything else is text.
+      const FIELDS = {
+        verdict: (e, v) => displayVerdict(e.row).toLowerCase().indexOf(v) === 0,
+        session: (e, v) => { const l = sessionLabel(e.row.session_id).toLowerCase(); return l === v || (l.indexOf(v) === 0 && !hasLabel(v)); },
+        reason: (e, v) => (e.row.reason_codes || []).some((code) => code.toLowerCase().indexOf(v) !== -1),
+        action: (e, v) => actionText(e.row).toLowerCase().indexOf(v) !== -1,
+        risk: (e, v) => (e.row.risk || "").toLowerCase() === v,
+        role: (e, v) => (knownRole(e.row.agent_role) || "none").toLowerCase().indexOf(v) === 0
+      };
+      const hasLabel = (v) => v === "none" || Array.from(sessionLabels.values()).some((label) => label.toLowerCase() === v);
+      function parseQuery(text) {
+        return text.toLowerCase().split(/\s+/).filter(Boolean).map((word) => {
+          const not = word.length > 1 && word[0] === "-";
+          const body = not ? word.slice(1) : word;
+          const at = body.indexOf(":");
+          const field = at > 0 && FIELDS[body.slice(0, at)] ? body.slice(0, at) : null;
+          return { not: not, field: field, value: field ? body.slice(at + 1) : body };
+        }).filter((term) => term.value);
+      }
+      let terms = [];
+      function matches(entry) {
+        // Asking for a verdict by name overrides the "Needs review" default.
+        if (!showAll && !terms.some((t) => t.field === "verdict") && entry.row.verdict === "PASS") { return false; }
+        return terms.every((t) => (t.field ? FIELDS[t.field](entry, t.value) : entry.text.indexOf(t.value) !== -1) !== t.not);
+      }
+      function setQuery(text, all) {
+        queryInput.value = text;
+        if (all != null) { showAll = all; }
+        renderList();
+        writeUrl();
+      }
+
+      // ---- The list
+      function rowButton(kind, title, end, session, time) {
+        const btn = el("button", "row");
+        btn.type = "button";
+        btn.tabIndex = -1;
+        btn.append(gate(kind), el("span", "v " + kind.toLowerCase(), kind), el("span", "what", title),
+          el("span", "end", end), el("span", "ses mono faint", session), el("span", "t mono faint", time));
+        return btn;
+      }
+      function buildEntry(row) {
+        const entry = { row: row, li: el("li") };
+        entry.btn = rowButton(displayVerdict(row), headline(row), outcome(row), sessionLabel(row.session_id), shortAge(row.ts));
+        entry.btn.classList.toggle("quiet", row.verdict === "PASS");
+        if (row.risk === "critical") {
+          // Beside the outcome when there is none to show, so a long title cannot push it out of sight.
+          entry.btn.querySelector(outcome(row) ? ".what" : ".end").append(" ", el("span", "critical", "critical risk"));
+        }
+        entry.btn.querySelector(".t").title = fullTime(row.ts);
+        entry.btn.addEventListener("click", () => { select({ entry: entry }, true); });
+        entry.li.appendChild(entry.btn);
+        entry.text = [headline(row), row.explanation, actionText(row), row.risk, row.source_context, outcome(row),
+          sessionLabel(row.session_id), knownRole(row.agent_role), (row.reason_codes || []).join(" "),
+          (row.reason_codes || []).map((code) => REASON_DESCRIPTIONS[code] || "").join(" ")].join(" ").toLowerCase();
+        return entry;
+      }
+      // Moves only what changed, so a new row never takes focus away from the one in use.
+      function reconcile(parent, nodes) {
+        const wanted = new Set(nodes);
+        Array.from(parent.children).forEach((child) => { if (!wanted.has(child)) { child.remove(); } });
+        let at = parent.firstElementChild;
+        nodes.forEach((node) => { if (node === at) { at = at.nextElementSibling; } else { parent.insertBefore(node, at); } });
+      }
+      const dayHeaders = new Map();
+      function dayHeader(name) {
+        if (!dayHeaders.has(name)) { dayHeaders.set(name, el("li", "day", name)); }
+        return dayHeaders.get(name);
+      }
+      let shown = [];
+      function renderList() {
+        terms = parseQuery(queryInput.value);
+        shown = entries.filter(matches).reverse();
+        const nodes = [];
+        let day = null;
+        shown.forEach((entry) => {
+          const name = dayName(entry.row.ts);
+          if (name !== day) { day = name; nodes.push(dayHeader(name)); }
+          nodes.push(entry.li);
+        });
+        reconcile($("feed"), nodes);
+        const named = terms.some((t) => t.field === "verdict");
+        $("base-review").setAttribute("aria-pressed", String(!showAll && !named));
+        $("base-all").setAttribute("aria-pressed", String(showAll && !named));
+        $("feed-count").textContent = shown.length + " of " + entries.length + " loaded decisions" +
+          (droppedRows ? ". Older rows: doberman log" : "");
+        $("export-btn").disabled = !shown.length;
+        renderEmpty();
+        renderSelection();
+      }
+      let feedLoaded = false;
+      function renderEmpty() {
+        $("feed-empty").hidden = shown.length > 0;
+        if (shown.length) { return; }
+        const btn = $("empty-btn");
+        btn.hidden = !entries.length;
+        if (!entries.length) {
+          $("empty-title").textContent = feedLoaded ? "No decisions yet" : "Loading decisions";
+          $("empty-text").textContent = feedLoaded
+            ? "Run your agent in this project and each action it tries appears here. If nothing does, run doberman doctor." : "";
+        } else if (terms.length) {
+          $("empty-title").textContent = "No decision matches this filter";
+          $("empty-text").textContent = "It looked at the " + entries.length + " decisions loaded here" + (showAll ? "." : ", without the ones that passed.");
+          btn.textContent = "Clear the filter";
+        } else {
+          $("empty-title").textContent = "Nothing to review";
+          $("empty-text").textContent = "All " + entries.length + " loaded decisions passed.";
+          btn.textContent = "Show all";
+        }
+      }
+      $("empty-btn").addEventListener("click", () => {
+        if (terms.length) { setQuery(""); } else { setQuery("", true); }
+        (shown[0] ? shown[0].btn : queryInput).focus();
+      });
+
+      // Waiting rows and decisions are one list for the keyboard, with one tab stop.
+      const listButtons = () => Array.from(document.querySelectorAll("#waiting-list .row, #feed .row"));
+      function renderSelection() {
+        const current = selected && (selected.card || selected.entry).btn;
+        const all = listButtons();
+        const stop = all.indexOf(document.activeElement) !== -1 ? document.activeElement
+          : current && all.indexOf(current) !== -1 ? current : all[0];
+        all.forEach((btn) => {
+          if (btn === current) { btn.setAttribute("aria-current", "true"); } else { btn.removeAttribute("aria-current"); }
+          btn.tabIndex = btn === stop ? 0 : -1;
+        });
+      }
+      function moveInList(step) {
+        const all = listButtons();
+        if (!all.length) { return; }
+        const at = all.indexOf(document.activeElement);
+        const current = selected ? all.indexOf((selected.card || selected.entry).btn) : -1;
+        const from = at !== -1 ? at : current;
+        const btn = all[from === -1 ? 0 : Math.min(all.length - 1, Math.max(0, from + step))];
+        btn.focus();
+        btn.scrollIntoView({ block: "nearest" });
+        const card = Array.from(cards.values()).find((c) => c.btn === btn);
+        select(card ? { card: card } : { entry: shown.find((e) => e.btn === btn) });
+      }
+      $("scroll").addEventListener("keydown", (e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey || !e.target.classList.contains("row")) { return; }
+        const step = { ArrowDown: 1, ArrowUp: -1, Home: -1e9, End: 1e9 }[e.key];
+        if (step) { e.preventDefault(); moveInList(step); }
+      });
+
+      // ---- The record
+      function select(next, open) {
+        const previous = selected;
+        selected = next;
+        if (previous && previous.card && (!next || next.card !== previous.card)) { previous.card.disarm(); }
+        renderRecord();
+        renderSelection();
+        if (open) {
+          setRecordOpen(true);
+          if (narrow.matches) { $("record-title").focus(); }
+        }
+        if (view === "activity") { writeUrl(); }
+      }
+      function closeRecord() {
+        const btn = selected && (selected.card || selected.entry).btn;
+        setRecordOpen(false);
+        if (btn && btn.isConnected) { btn.focus(); } else { $("waiting-heading").focus(); }
+      }
+      $("close-btn").addEventListener("click", closeRecord);
+
+      function facts(pairs) {
+        const list = el("dl", "facts");
+        pairs.forEach(([name, value, mono]) => {
+          list.append(el("dt", "", name), el("dd", value ? (mono ? "mono" : "") : "faint", value || "not recorded"));
+        });
+        return list;
+      }
+      function reasonList(codes) {
+        const list = el("ul", "reasons-list");
+        (codes || []).forEach((code) => {
+          const item = el("li");
+          item.append(el("code", "", code), el("span", "", REASON_DESCRIPTIONS[code] || "No description for this code."));
+          list.appendChild(item);
+        });
+        if (!list.children.length) { list.appendChild(el("li", "faint", "no reason codes recorded")); }
+        return list;
+      }
+      const EARLIER_ROWS = 5;
+      // Order only: the rows came first, the page does not claim that they caused this one.
+      function fillEarlier(box, row, ts) {
+        const before = Date.parse(ts);
+        const list = row.session_id ? entries.filter((e) => e.row.session_id === row.session_id && e.row !== row &&
+          Date.parse(e.row.ts) <= before && !(e.row.id > row.id && e.row.ts === row.ts)).slice(-EARLIER_ROWS).reverse() : [];
+        box.textContent = "";
+        box.hidden = !list.length;
+        if (!list.length) { return; }
+        const items = el("ul", "earlier");
+        list.forEach((e) => {
+          const btn = el("button");
+          btn.type = "button";
+          btn.append(gate(displayVerdict(e.row)), el("span", "sr-only", displayVerdict(e.row)), el("span", "what", headline(e.row)),
+            el("span", "mono faint", shortAge(e.row.ts)));
+          btn.addEventListener("click", () => { select({ entry: e }, true); $("record-title").focus(); });
+          const item = el("li");
+          item.appendChild(btn);
+          items.appendChild(item);
+        });
+        box.append(el("h4", "", "Earlier in this session"), items);
+      }
+      function verdictLine(kind, risk, right) {
+        const line = el("div", "verdict " + kind.toLowerCase());
+        line.append(gate(kind), el("span", "", kind + (RISKS.indexOf(risk) === -1 ? "" : ", " + risk + " risk")), right);
+        return line;
+      }
+      function renderDecision(entry) {
+        const row = entry.row;
+        const kind = displayVerdict(row);
+        const body = el("div", "entry-body");
+        body.append(verdictLine(kind, row.risk, el("span", "right", outcome(row))), el("h3", "", headline(row)));
+        if (row.explanation && row.explanation !== headline(row)) { body.append(el("p", "why", row.explanation)); }
+        if (row.verdict !== "PASS" || (row.reason_codes || []).length) {
+          body.append(el("h4", "", { BLOCK: "Why it was blocked", AUTH: "Why it asked", ALERT: "Why it was flagged" }[kind] || "Reasons"),
+            reasonList(row.reason_codes));
+        }
+        const session = el("div");
+        session.append(el("h4", "", "Recorded"), facts([
+          ["Action", row.action_type, true], ["Target class", row.target_path_class, true],
+          ["Came from", row.source_context === "unknown" ? "" : row.source_context, true],
+          ["Session", row.session_id && sessionLabel(row.session_id), true], ["Agent role", knownRole(row.agent_role)],
+          ["Decided at", row.auth_path, true], ["Time", fullTime(row.ts), true]]));
+        const only = el("button", "link", row.session_id ? "Show this session" : "Show rows with no session");
+        only.type = "button";
+        only.style.marginTop = "12px";
+        only.addEventListener("click", () => { showSession(row.session_id); });
+        session.appendChild(only);
+        const earlier = el("div");
+        fillEarlier(earlier, row, row.ts);
+        body.append(session, earlier);
+        $("record-decision").replaceChildren(body);
+      }
+      function showSession(id) {
+        if (view !== "activity") { go("activity"); }
+        setRecordOpen(false);
+        setQuery("session:" + sessionLabel(id), true);
+        (shown[0] ? shown[0].btn : queryInput).focus();
+      }
+      function renderRecord() {
+        const card = selected && selected.card;
+        const entry = selected && selected.entry;
+        cards.forEach((c) => { c.el.hidden = c !== card; });
+        $("record-decision").hidden = !entry;
+        $("record-empty").hidden = Boolean(selected);
+        $("copy-btn").hidden = !selected;
+        $("record-title").textContent = card ? "Approval" : entry ? "Decision " + (entry.row.id != null ? entry.row.id : "") : "Record";
+        if (entry) { renderDecision(entry); }
+        if (card) { fillEarlier(card.earlier, card.row, card.row.created_at); }
+        const next = !selected && firstAnswerable();
+        $("next-btn").hidden = !next;
+      }
+      $("next-btn").addEventListener("click", () => {
+        const card = firstAnswerable();
+        if (card) { select({ card: card }, true); $("record-title").focus(); }
+      });
+      let copyTimer = null;
+      $("copy-btn").addEventListener("click", () => {
+        const btn = $("copy-btn");
+        const what = selected && (selected.card || selected.entry).row;
+        if (!what) { return; }
+        const done = (text, said) => {
+          btn.textContent = text;
+          announce(said);
+          clearTimeout(copyTimer);
+          copyTimer = setTimeout(() => { btn.textContent = "Copy as JSON"; }, 1500);
+        };
+        Promise.resolve().then(() => navigator.clipboard.writeText(JSON.stringify(what, null, 2)))
+          .then(() => done("Copied", "Copied the record to the clipboard."))
+          .catch(() => done("Could not copy", "The browser refused the clipboard. Use Export shown rows."));
+      });
+      // The rows exactly as the API served them: already redacted, one JSON object per line like doberman log --jsonl.
+      function exportRows() {
+        if (!shown.length) { return; }
+        const blob = new Blob([shown.map((e) => JSON.stringify(e.row)).join("\n") + "\n"], { type: "application/x-ndjson" });
+        const a = el("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "doberman-decisions-" + dateKey(new Date()) + ".jsonl";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        announce("Exported " + shown.length + " decisions.");
+      }
+      $("export-btn").addEventListener("click", exportRows);
+
+      // ---- Approvals. This page may answer for the first 90 seconds; then the question moves to the terminal.
+      const DASHBOARD_AUTHORITY_S = 90;
+      const PENDING_POLL_MS = 2000;
+      let pendingStale = false;
+      let waitingCount = null;
+
+      const isAnswerable = (card) => !(card.busy || card.stale || card.expired || card.done);
+      const firstAnswerable = () => Array.from(cards.values()).find(isAnswerable) || null;
+      const waitingCards = () => Array.from(cards.values()).filter((card) => !card.expired && !card.done);
+      function syncCard(card) {
+        card.approve.disabled = card.deny.disabled = !isAnswerable(card);
+        if (card.approve.disabled) { card.disarm(); }
+      }
+      const clockLeft = (ms) => {
+        const s = Math.max(0, Math.round(ms / 1000));
+        return Math.floor(s / 60) + ":" + pad(s % 60);
+      };
+
+      // Two presses, five seconds apart at most. Nothing is sent by the first one.
+      function armable(btn, label, confirmLabel, key, run) {
+        let timer = null;
+        const rest = () => {
+          clearInterval(timer);
+          btn.dataset.armed = "";
+          btn.replaceChildren(label, " ", el("kbd", "", key));
+        };
+        btn.addEventListener("click", () => {
+          if (btn.dataset.armed === "1") { rest(); run(); return; }
+          let left = 5;
+          btn.dataset.armed = "1";
+          btn.textContent = confirmLabel + " (" + left + ")";
+          timer = setInterval(() => {
+            left -= 1;
+            if (left <= 0) { rest(); } else { btn.textContent = confirmLabel + " (" + left + ")"; }
+          }, 1000);
+        });
+        rest();
+        return rest;
+      }
+
+      function buildCard(row) {
+        const created = Date.parse(row.created_at);
+        const card = { row: row, li: el("li"), el: el("div", "entry"), busy: false, stale: false, expired: false, done: false,
+          deadline: isNaN(created) ? null : created + DASHBOARD_AUTHORITY_S * 1000 };
+        const title = row.explanation || actionText(row);
+        card.el.hidden = true;
+        card.btn = rowButton("AUTH", title, "", sessionLabel(row.session_id), "");
+        card.btn.classList.add("arrived");
+        card.btn.addEventListener("click", () => { select({ card: card }, true); });
+        card.li.appendChild(card.btn);
+
+        const body = el("div", "entry-body");
+        card.left = el("span", "right", "");
+        card.earlier = el("div");
+        body.append(verdictLine("AUTH", row.risk, card.left), el("h3", "", title),
+          el("h4", "", "Why it asks"), reasonList(row.reason_codes),
+          el("h4", "", "Recorded"), facts([["Action", row.action_type, true], ["Target class", row.target_path_class, true],
+            ["Session", row.session_id && sessionLabel(row.session_id), true], ["Asks for", TIER_ASKS[row.tier]],
+            ["Asked at", fullTime(row.created_at), true]]), card.earlier);
+
+        const answer = el("div", "answer");
+        let code = null;
+        if (row.needs_totp) {
+          const label = el("label", "", "6-digit code");
+          code = el("input", "field");
+          code.type = "password";
+          code.inputMode = "numeric";
+          code.autocomplete = "off";
+          code.placeholder = "000000";
+          label.appendChild(code);
+          answer.appendChild(label);
+        }
+        card.approve = el("button", "btn approve");
+        card.deny = el("button", "btn solid deny");
+        card.approve.type = card.deny.type = "button";
+        const restApprove = armable(card.approve, "Approve once", "Confirm approve", "A", () => resolve(card, "approved", code && code.value));
+        const restDeny = armable(card.deny, "Deny", "Confirm deny", "D", () => resolve(card, "denied", code && code.value));
+        card.disarm = () => { restApprove(); restDeny(); };
+        const pair = el("div", "pair");
+        pair.append(card.approve, card.deny);
+        card.error = el("p", "error");
+        card.error.setAttribute("role", "alert");
+        card.note = el("p", "", "The raw command stays in your terminal. To read it first, leave this alone: the question moves there when the time runs out.");
+        answer.append(pair, card.error, card.note);
+        card.answer = answer;
+        card.pair = pair;
+        card.el.append(body, answer);
+        return card;
+      }
+
+      function tickCards() {
+        const now = Date.now();
+        return Array.from(cards.values()).filter((card) => {
+          if (card.expired || card.done) { return false; }
+          const end = card.btn.querySelector(".end");
+          if (card.deadline === null) { end.textContent = "answer soon"; return false; }
+          const left = card.deadline - now;
+          if (left > 0) { end.textContent = card.left.textContent = clockLeft(left) + " left"; return false; }
+          return !card.busy && expire(card);
+        });
+      }
+      function expire(card) {
+        const hadFocus = card.answer.contains(document.activeElement);
+        card.expired = true;
+        syncCard(card);
+        card.btn.classList.add("expired");
+        card.btn.querySelector(".end").textContent = card.left.textContent = "in your terminal";
+        card.answer.replaceChildren(el("p", "", "This question moved to your terminal. Answer it there."));
+        if (hadFocus) { focusHome(); }
+        return true;
+      }
+      function movedText(moved) {
+        if (!moved.length) { return ""; }
+        if (moved.length > 1) { return moved.length + " approvals moved to your terminal."; }
+        const what = moved[0].row.explanation || actionText(moved[0].row);
+        return "Approval moved to your terminal: " + what + (/[.!?]$/.test(what) ? "" : ".");
+      }
+      setInterval(() => {
+        const moved = tickCards();
+        if (moved.length) { syncWaiting(movedText(moved)); }
+      }, 1000);
+      function focusHome() { (narrow.matches && recordOpen ? $("record-title") : $("waiting-heading")).focus(); }
+
+      function resolve(card, decision, code) {
+        const focused = card.el.contains(document.activeElement) ? document.activeElement : null;
+        // Disabling the pressed button drops focus to the body. Put it back unless the reader moved on.
+        const restoreFocus = (target) => {
+          const now = document.activeElement;
+          if (!focused || (now && now !== document.body && now !== focused)) { return; }
+          if (target && !target.disabled) { target.focus(); } else { focusHome(); }
+        };
+        card.busy = true;
+        syncCard(card);
+        card.error.textContent = "";
+        const body = { decision: decision };
+        if (code) { body.totp_code = code; }
+        api("/api/resolve/" + encodeURIComponent(card.row.id), body).then(() => {
+          card.done = true;
+          const said = decision === "approved" ? "Approved - released to the agent." : "Denied - the action was blocked.";
+          card.btn.querySelector(".end").textContent = decision;
+          card.answer.replaceChildren(el("p", "", said));
+          $("record-empty-title").textContent = said;
+          syncWaiting(said);
+          restoreFocus(null);
+          setTimeout(() => { dropCard(card); syncWaiting(); }, 1500);
+        }).catch((err) => {
+          card.busy = false;
+          syncCard(card);
+          card.error.textContent = err.message || "Could not send the answer. Try again.";
+          restoreFocus(focused);
+          refreshPending();
+        });
+      }
+
+      // The next approval is never opened in place of one that just left: the buttons would sit under the
+      // same pointer. "Review next" opens it.
+      function dropCard(card) {
+        const wasShown = selected && selected.card === card;
+        const hadFocus = card.el.contains(document.activeElement) || card.btn === document.activeElement ||
+          (wasShown && narrow.matches && recordOpen);
+        card.disarm();
+        card.li.remove();
+        card.el.remove();
+        cards.delete(card.row.id);
+        if (wasShown) {
+          if (!card.done) { $("record-empty-title").textContent = "That approval is closed"; }
+          select(null);
+          const left = waitingCards().length;
+          $("record-empty-text").textContent = left ? left + " more waiting." : "Nothing else is waiting.";
+          if (narrow.matches) { setRecordOpen(false); }
+        }
+        if (hadFocus) { focusHome(); }
+      }
+
+      function renderPending(rows) {
+        const moved = tickCards();
+        const listed = new Set(rows.map((row) => row.id));
+        Array.from(cards.values()).forEach((card) => { if (!listed.has(card.row.id) && !card.busy) { dropCard(card); } });
+        const added = rows.filter((row) => !cards.has(row.id)).map((row) => {
+          const card = buildCard(row);
+          cards.set(row.id, card);
+          $("record-approvals").appendChild(card.el);
+          syncCard(card);
+          return card;
+        });
+        syncWaiting(movedText(moved.concat(tickCards())));
+        // A question opens itself only into an empty panel, never over something being read.
+        const fresh = added.find(isAnswerable);
+        if (fresh && !selected && !wantedDecision && waitingCards().length === added.length) { select({ card: fresh }); }
+      }
+
+      function waitingSentence() {
+        return waitingCount ? waitingCount + (waitingCount === 1 ? " approval" : " approvals") + " waiting on you."
+          : "No approvals waiting on this page.";
+      }
+      let announcedWaiting = null;
+      function syncWaiting(said) {
+        const all = Array.from(cards.values());
+        waitingCount = waitingCards().length;
+        reconcile($("waiting-list"), all.filter((c) => !c.expired).concat(all.filter((c) => c.expired)).map((c) => c.li));
+        $("waiting").classList.toggle("live", waitingCount > 0);
+        $("waiting-count").textContent = waitingCount || (all.some((c) => c.expired) ? "in your terminal" : "nothing right now");
+        $("nav-count").hidden = !waitingCount;
+        $("nav-count").textContent = waitingCount;
+        document.title = (waitingCount ? "(" + waitingCount + ") " : "") + BASE_TITLE;
+        syncFavicon();
+        renderGuard();
+        if (!selected) { $("next-btn").hidden = !firstAnswerable(); }
+        renderSelection();
+        if (view === "sessions") { renderSessions(); }
+        // One message says what happened and what is left. Nothing is called clear while a question waits in the terminal.
+        const changed = waitingCount !== announcedWaiting;
+        announcedWaiting = waitingCount;
+        if (!changed && !said) { return; }
+        const left = waitingCount || !all.some((c) => c.expired) ? waitingSentence() : "";
+        if (said || left) { announce([said, left].filter(Boolean).join(" ")); }
+      }
+
+      function markStale(stale) {
+        pendingStale = stale;
+        cards.forEach((card) => { if (card.stale !== stale) { card.stale = stale; syncCard(card); } });
+        renderGuard();
+      }
+      function refreshPending() {
+        return api("/api/pending").then((rows) => { markStale(false); renderPending(rows); }).catch(() => markStale(true));
+      }
+
+      // ---- One status for the page. A broken connection outranks everything; "On guard" needs a known, enforcing dial.
+      const conn = { health: "unknown", feed: "unknown" };
+      const GUARD_TEXT = { enforce: "On guard", monitor: "Monitoring only", off: "Not guarding" };
+      const ENFORCEMENT_TEXT = {
+        enforce: "Doberman is enforcing on this project: a blocked action does not run. It is one layer of defence, not a guarantee.",
+        monitor: "Monitoring only. Decisions are written down and nothing is stopped.",
+        off: "Off. Doberman is not evaluating actions in this project."
+      };
+      let enforcement = null;
+      let announcedEnforcement = null;
+      let lastConnection = null;
+      function guardText() {
+        if (conn.health === "unauthorized" || conn.health === "down") { return "Disconnected"; }
+        if (conn.feed === "dropped" || pendingStale) { return "Reconnecting" + (waitingCount ? ", " + waitingCount + " waiting" : ""); }
+        if (conn.health !== "ok" || conn.feed !== "open" || waitingCount === null) { return "Connecting"; }
+        if (waitingCount) { return waitingCount + " waiting"; }
+        return GUARD_TEXT[enforcement] || "Connecting";
+      }
+      function renderGuard() {
+        document.querySelectorAll(".guard-label").forEach((node) => { node.textContent = guardText(); });
+        const broken = conn.health === "unauthorized"
+          ? "Not authorized. Reopen the link that doberman dash printed: the token lives only in the tab that opened it."
+          : conn.health === "down" ? "Not connected. Is doberman dash still running?"
+          : conn.feed === "dropped" ? "The feed dropped and is reconnecting. New decisions may be missing until it is back."
+          : pendingStale ? "Could not refresh the approvals. Answering is off until the next refresh works." : "";
+        const open = enforcement === "monitor" || enforcement === "off" ? ENFORCEMENT_TEXT[enforcement] : "";
+        $("note").textContent = broken || open;
+        $("note").hidden = !(broken || open);
+        const state = broken || (conn.health === "ok" && conn.feed === "open" ? "Dashboard connected." : "");
+        if (state && state !== lastConnection) { lastConnection = state; announce(state); }
+      }
+      function setEnforcement(value) {
+        enforcement = value;
+        renderGuard();
+        $("enforcement-text").textContent = ENFORCEMENT_TEXT[value] || "The current setting could not be read. Trying again.";
+        if (!GUARD_TEXT[value] || value === announcedEnforcement) { return; }
+        announcedEnforcement = value;
+        announce(GUARD_TEXT[value] + "." + (waitingCount ? " " + waitingSentence() : ""));
+      }
+      function checkHealth() {
+        api("/api/health").then((data) => {
+          conn.health = "ok";
+          $("version").textContent = data.doberman ? "Doberman " + data.doberman + "." : "";
+        }).catch((err) => {
+          conn.health = err.status === 401 ? "unauthorized" : "down";
+          if (err.status === 401) { try { window.sessionStorage.removeItem(TOKEN_KEY); } catch (e) { /* no storage */ } }
+        }).then(renderGuard);
+      }
+
+      const favicon = $("favicon");
+      const calmIcon = favicon.href;
+      let alertIcon = null;
+      const mark = new Image();
+      mark.onload = () => {
+        const canvas = el("canvas");
+        canvas.width = mark.naturalWidth;
+        canvas.height = mark.naturalHeight;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) { return; }
+        ctx.drawImage(mark, 0, 0);
+        ctx.globalCompositeOperation = "source-atop";
+        ctx.fillStyle = "rgba(234, 176, 74, 0.6)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        alertIcon = canvas.toDataURL("image/png");
+        syncFavicon();
+      };
+      function syncFavicon() { favicon.href = waitingCount && alertIcon ? alertIcon : calmIcon; }
+      mark.src = calmIcon;
+
+      // ---- Sessions
+      const TRACK_MARKS = 60;
+      const sessionItems = new Map();
+      function renderSessions() {
+        const sessions = new Map();
+        const touch = (id, time) => {
+          const key = id || "";
+          if (!sessions.has(key)) { sessions.set(key, { id: id, rows: [], waiting: 0, time: 0, role: "" }); }
+          const s = sessions.get(key);
+          s.time = Math.max(s.time, Date.parse(time) || 0);
+          return s;
+        };
+        entries.forEach((e) => {
+          const s = touch(e.row.session_id, e.row.ts);
+          s.rows.push(displayVerdict(e.row));
+          s.role = knownRole(e.row.agent_role) || s.role;
+        });
+        waitingCards().forEach((card) => { touch(card.row.session_id, card.row.created_at).waiting += 1; });
+        const items = Array.from(sessions.entries()).sort((a, b) => b[1].time - a[1].time).map(([key, s]) => {
+          if (!sessionItems.has(key)) {
+            const li = el("li");
+            const btn = el("button", "session");
+            btn.type = "button";
+            btn.addEventListener("click", () => { showSession(s.id); });
+            li.appendChild(btn);
+            sessionItems.set(key, li);
+          }
+          const li = sessionItems.get(key);
+          const count = (kind) => s.rows.filter((v) => v === kind).length;
+          const parts = [s.waiting && s.waiting + " waiting", count("BLOCK") && count("BLOCK") + " blocked",
+            count("AUTH") && count("AUTH") + " asked", count("ALERT") && count("ALERT") + " flagged"].filter(Boolean);
+          const track = el("span", "track" + (s.rows.length > 12 ? " long" : ""));
+          track.setAttribute("aria-hidden", "true");
+          s.rows.slice(-TRACK_MARKS).forEach((kind) => { track.appendChild(gate(kind)); });
+          li.firstChild.replaceChildren(el("span", "id mono", s.id ? sessionLabel(s.id) : "No session"),
+            el("span", "role " + (s.role ? "dim" : "faint"), s.role || "no role"), track,
+            el("span", "sum " + (s.waiting ? "auth" : "dim"), parts.join(", ") || s.rows.length + " passed"),
+            el("span", "t mono faint", shortAge(s.time)));
+          return li;
+        });
+        reconcile($("session-list"), items);
+        $("session-empty").hidden = items.length > 0;
+        $("session-window").textContent = entries.length ? "From the last " + entries.length + " decisions." : "";
+      }
+
+      // ---- Protection
+      const MODE_TEXT = {
+        light: "Asks least. Bulk deletes count from 100 items. Out-of-scope targets, unknown destinations and unusual behaviour do not ask.",
+        balanced: "The default. Asks about out-of-scope targets, unusual behaviour and bulk deletes from 25 items.",
+        strict: "Also asks about unknown destinations, smaller oddities and bulk deletes from 10 items. Blocks private data, untrusted input and an outside destination in one chain.",
+        paranoid: "Everything in strict, plus the smallest oddities and bulk deletes from 3 items."
+      };
+      let modes = [];
+      let currentMode = null;
+      let modeArmTimer = null;
+      const chosenMode = () => { const input = document.querySelector("#modes input:checked"); return input ? input.value : currentMode; };
+      function modeDirection() {
+        const to = modes.indexOf(chosenMode());
+        const from = modes.indexOf(currentMode);
+        return to === -1 || from === -1 || to === from ? "none" : to > from ? "raise" : "lower";
+      }
+      function buildModes() {
+        $("modes").replaceChildren(...modes.map((name) => {
+          const label = el("label", "mode");
+          const input = el("input");
+          input.type = "radio";
+          input.name = "mode";
+          input.value = name;
+          input.checked = name === currentMode;
+          input.addEventListener("change", syncModeChange);
+          label.append(input, el("b", "", name), el("span", "dim", MODE_TEXT[name] || ""));
+          return label;
+        }));
+      }
+      function disarmMode() { clearInterval(modeArmTimer); modeArmTimer = null; }
+      function syncModeChange() {
+        disarmMode();
+        const direction = modeDirection();
+        $("mode-change").hidden = direction === "none";
+        $("mode-code-row").hidden = direction !== "lower";
+        $("mode-error").textContent = "";
+        $("mode-hint").textContent = direction === "lower"
+          ? "Lowering from " + currentMode + " to " + chosenMode() + " lets more through without asking. Nothing changes until you confirm."
+          : "Raising to " + chosenMode() + " applies as soon as you save.";
+        $("mode-save-btn").textContent = direction === "lower" ? "Lower to " + chosenMode() : "Raise to " + chosenMode();
+      }
+      function resetModeChange() {
+        $("mode-code").value = "";
+        document.querySelectorAll("#modes input").forEach((input) => { input.checked = input.value === currentMode; });
+        syncModeChange();
+      }
+      $("mode-cancel-btn").addEventListener("click", () => {
+        resetModeChange();
+        document.querySelector("#modes input:checked")?.focus();
+      });
+      $("mode-save-btn").addEventListener("click", () => {
+        const btn = $("mode-save-btn");
+        if (modeDirection() === "lower" && !modeArmTimer) {
+          let left = 5;
+          btn.textContent = "Confirm lower (" + left + ")";
+          modeArmTimer = setInterval(() => {
+            left -= 1;
+            if (left <= 0) { syncModeChange(); } else { btn.textContent = "Confirm lower (" + left + ")"; }
+          }, 1000);
+          return;
+        }
+        disarmMode();
+        const body = { mode: chosenMode() };
+        if ($("mode-code").value) { body.code = $("mode-code").value; }
+        btn.disabled = true;
+        $("mode-error").textContent = "";
+        api("/api/mode", body).then((data) => {
+          currentMode = data.mode;
+          resetModeChange();
+          document.querySelector("#modes input:checked")?.focus();
+          announce("Mode saved: " + data.mode + ".");
+          refreshStats();
+        }).catch((err) => {
+          syncModeChange();
+          $("mode-code").value = "";
+          $("mode-error").textContent = err.status === 403 ? "Not changed. The code or password was missing or wrong." : err.message;
+        }).then(() => { btn.disabled = false; });
+      });
+      function loadModes() {
+        api("/api/mode").then((data) => { modes = data.modes || []; currentMode = data.mode; buildModes(); resetModeChange(); })
+          .catch(() => { $("modes").replaceChildren(el("p", "error", "The mode could not be read. Reload the page to try again.")); });
+      }
+
+      function renderStats(s) {
+        setEnforcement(s.enforcement);
+        $("where-mode").textContent = s.mode + (s.enforcement === "enforce" ? ", enforcing" : s.enforcement === "monitor" ? ", monitoring" : ", off");
+        if (s.mode !== currentMode && modes.length && modeDirection() === "none") { currentMode = s.mode; resetModeChange(); }
+        const n = (value) => (value || 0).toLocaleString("en-US");
+        const verdicts = s.verdict_counts || {};
+        const pairs = [["Decisions", n(s.total_decisions)], ["Blocked", n(verdicts.BLOCK)], ["Asked first", n(verdicts.AUTH)],
+          ["Passed", n(verdicts.PASS)], ["Involved a secret", n(s.secret_taint_events)]];
+        if (s.ambient_alert_total) { pairs.push(["Seen by the monitor, not enforced", n(s.ambient_alert_total)]); }
+        $("totals").replaceChildren(...pairs.flatMap(([name, value]) => [el("dt", "dim", name), el("dd", "mono", value)]));
+        $("reasons").replaceChildren(...(s.top_reason_codes || []).map(([code, count]) => {
+          const li = el("li", "reason");
+          const btn = el("button", "link");
+          btn.type = "button";
+          btn.appendChild(el("code", "", code));
+          btn.addEventListener("click", () => { go("activity"); setQuery("reason:" + code, true); (shown[0] ? shown[0].btn : queryInput).focus(); });
+          li.append(btn, el("span", "dim m", REASON_DESCRIPTIONS[code] || ""), el("span", "mono n", n(count)));
+          return li;
+        }));
+        $("reasons-empty").hidden = Boolean((s.top_reason_codes || []).length);
+        return s;
+      }
+      let statsText = "";
+      function refreshStats() {
+        return api("/api/stats").then((s) => {
+          // Redraw only on change: a rebuilt list would drop the reader's focus every five seconds.
+          const text = JSON.stringify(s);
+          if (text === statsText && enforcement !== null) { return s; }
+          statsText = text;
+          return renderStats(s);
+        }).catch(() => { setEnforcement(null); return null; });
+      }
+
+      // ---- The feed
+      const announceOn = () => store.get("doberman-dash-announce-feed") !== "off";
+      let arrivals = {};
+      let arrivalTimer = null;
+      function queueArrival(row) {
+        if (!announceOn()) { return; }
+        const kind = displayVerdict(row);
+        arrivals[kind] = (arrivals[kind] || 0) + 1;
+        arrivalTimer = arrivalTimer || setTimeout(() => {
+          const kinds = ["BLOCK", "AUTH", "ALERT", "PASS"].filter((k) => arrivals[k]);
+          const total = kinds.reduce((sum, k) => sum + arrivals[k], 0);
+          announce(total + " new decision" + (total === 1 ? "" : "s") + ": " + kinds.map((k) => arrivals[k] + " " + k).join(", "));
+          arrivals = {};
+          arrivalTimer = null;
+        }, 2000);
+      }
+      let drawTimer = null;
+      function drawSoon() {
+        drawTimer = drawTimer || setTimeout(() => {
+          drawTimer = null;
+          feedLoaded = true;
+          renderList();
+          if (view === "sessions") { renderSessions(); }
+          if (wantedDecision) {
+            const found = entries.find((e) => String(e.row.id) === wantedDecision);
+            if (found) { select({ entry: found }, true); }
+            else {
+              $("record-empty-title").textContent = "Decision " + wantedDecision + " is not loaded here";
+              $("record-empty-text").textContent = "This page holds the most recent decisions. Older ones: doberman log.";
+            }
+            wantedDecision = null;
+          } else if (selected && selected.card) { fillEarlier(selected.card.earlier, selected.card.row, selected.card.row.created_at); }
+          refreshStats();
+        }, 60);
+      }
+      function addRow(row) {
+        if (row.id != null) {
+          if (seenIds.has(row.id)) { return; }
+          seenIds.add(row.id);
+        }
+        const entry = buildEntry(row);
+        if (feedLoaded) { entry.btn.classList.add("arrived"); queueArrival(row); }
+        entries.push(entry);
+        while (entries.length > MAX_ROWS) { entries.shift(); droppedRows += 1; }
+        drawSoon();
+      }
+      // EventSource cannot set headers, so this one route takes the token as a query parameter.
+      const source = new EventSource("/api/feed?token=" + encodeURIComponent(token));
+      source.addEventListener("open", () => { conn.feed = "open"; renderGuard(); setTimeout(() => { if (!feedLoaded) { feedLoaded = true; renderEmpty(); } }, 600); });
+      source.addEventListener("error", () => { conn.feed = "dropped"; renderGuard(); });
+      source.addEventListener("decision", (event) => {
+        let row;
+        try { row = JSON.parse(event.data); } catch (e) { return; }
+        addRow(row);
+      });
+
+      function refreshAll() {
+        Promise.all([refreshStats(), refreshPending()]).then(([s]) => {
+          announce(s ? "Refreshed. " + s.total_decisions + " decisions. " + waitingSentence() : "Could not refresh.");
+        });
+      }
+
+      // ---- Settings
+      function applyTheme() {
+        const theme = store.get("doberman-dash-theme") || "";
+        if (theme === "light" || theme === "dark") { document.documentElement.dataset.theme = theme; }
+        else { delete document.documentElement.dataset.theme; }
+        document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
+          btn.setAttribute("aria-pressed", String(btn.dataset.themeChoice === theme));
+        });
+      }
+      function setTheme(theme) { store.set("doberman-dash-theme", theme); applyTheme(); }
+      document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
+        btn.addEventListener("click", () => setTheme(btn.dataset.themeChoice));
+      });
+      const shortcutsOn = () => store.get("doberman-dash-shortcuts-enabled") !== "off";
+      function bindToggle(id, key, isOn, after) {
+        $(id).checked = isOn();
+        $(id).addEventListener("change", () => { store.set(key, $(id).checked ? "on" : "off"); after(); });
+      }
+      const syncKeys = () => { $("keys").classList.toggle("off", !shortcutsOn()); };
+      bindToggle("announce-toggle", "doberman-dash-announce-feed", announceOn, () => {});
+      bindToggle("shortcuts-toggle", "doberman-dash-shortcuts-enabled", shortcutsOn, syncKeys);
+
+      // ---- Find or run. Approve and Deny are left out on purpose: they need the record in view.
+      const palette = $("palette");
+      const paletteInput = $("palette-input");
+      let options = [];
+      let optionAt = 0;
+      const COMMANDS = [
+        ["Go to Activity", () => go("activity"), "1"], ["Go to Sessions", () => go("sessions"), "2"],
+        ["Go to Protection, change the mode", () => go("protection"), "3"], ["Go to Settings and shortcuts", () => go("settings"), "4"],
+        ["Show what was blocked", () => { go("activity"); setQuery("verdict:block"); }],
+        ["Show what was asked", () => { go("activity"); setQuery("verdict:auth"); }],
+        ["Show every decision", () => { go("activity"); setQuery("", true); }],
+        ["Export shown rows", exportRows], ["Refresh", refreshAll, "R"],
+        ["Use the light theme", () => setTheme("light")], ["Use the dark theme", () => setTheme("dark")],
+        ["Follow the system theme", () => setTheme("")]
+      ];
+      function renderPalette() {
+        const words = paletteInput.value.toLowerCase().split(/\s+/).filter(Boolean);
+        const hit = (text) => words.every((word) => text.toLowerCase().indexOf(word) !== -1);
+        options = COMMANDS.filter(([name]) => hit(name)).map(([name, run, key]) => ({ name: name, run: run, key: key }));
+        if (words.length) {
+          entries.slice().reverse().filter((e) => hit(e.text + " " + e.row.id + " " + displayVerdict(e.row))).slice(0, 8).forEach((e) => {
+            options.push({ name: headline(e.row), kind: displayVerdict(e.row), key: shortAge(e.row.ts),
+              run: () => { go("activity"); select({ entry: e }, true); $("record-title").focus(); } });
+          });
+        }
+        optionAt = 0;
+        $("palette-list").replaceChildren(...options.map((option, i) => {
+          const li = el("li");
+          li.id = "option-" + i;
+          li.setAttribute("role", "option");
+          if (option.kind) { li.append(gate(option.kind), el("span", "sr-only", option.kind)); }
+          li.append(el("span", "", option.name), el("span", "right mono", option.key || ""));
+          li.addEventListener("click", () => runOption(option));
+          return li;
+        }));
+        $("palette-empty").hidden = options.length > 0;
+        markOption();
+      }
+      function markOption() {
+        Array.from($("palette-list").children).forEach((li, i) => {
+          li.setAttribute("aria-selected", String(i === optionAt));
+          if (i === optionAt) { li.scrollIntoView({ block: "nearest" }); }
+        });
+        if (options.length) { paletteInput.setAttribute("aria-activedescendant", "option-" + optionAt); }
+        else { paletteInput.removeAttribute("aria-activedescendant"); }
+      }
+      function openPalette() { if (!palette.open) { paletteInput.value = ""; palette.showModal(); renderPalette(); } }
+      function runOption(option) { palette.close(); if (option) { option.run(); } }
+      paletteInput.addEventListener("input", renderPalette);
+      paletteInput.addEventListener("keydown", (e) => {
+        const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+        if (step && options.length) { e.preventDefault(); optionAt = (optionAt + step + options.length) % options.length; markOption(); }
+        else if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (options.length) { runOption(options[optionAt]); } }
+      });
+      palette.addEventListener("click", (e) => { if (e.target === palette) { palette.close(); } });
+      $("jump-btn").addEventListener("click", openPalette);
+
+      // ---- Input
+      $("nav").addEventListener("click", (e) => {
+        const link = e.target.closest("a");
+        if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.button) { return; }
+        e.preventDefault();
+        go(link.dataset.view);
+      });
+      window.addEventListener("popstate", readUrl);
+      queryInput.addEventListener("input", () => { renderList(); writeUrl(); });
+      $("base-review").addEventListener("click", () => setBase(false));
+      $("base-all").addEventListener("click", () => setBase(true));
+      function setBase(all) {
+        const kept = queryInput.value.split(/\s+/).filter((word) => !/^-?verdict:/i.test(word)).join(" ");
+        setQuery(kept, all);
+      }
+
+      // A held key repeats. It may arm a button and must never be the press that confirms it.
+      document.addEventListener("keydown", (e) => {
+        if (e.repeat && (e.key === "Enter" || e.key === " ") && e.target.tagName === "BUTTON") { e.preventDefault(); }
+      }, true);
+      document.addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+          e.preventDefault();
+          if (palette.open) { palette.close(); } else { openPalette(); }
+          return;
+        }
+        if (palette.open) { return; }
+        if (e.key === "Escape") {
+          if (narrow.matches && recordOpen) { closeRecord(); }
+          else if (document.activeElement === queryInput) { setQuery(""); (listButtons()[0] || queryInput).focus(); }
+          return;
+        }
+        if (!shortcutsOn() || e.ctrlKey || e.metaKey || e.altKey || e.repeat && e.key !== "j" && e.key !== "k") { return; }
+        if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement ? document.activeElement.tagName : "")) { return; }
+        // A half-made mode change owns the keyboard until it is saved or cancelled.
+        if (view === "protection" && modeDirection() !== "none") { return; }
+        if (e.key === "/") { e.preventDefault(); if (view !== "activity") { go("activity"); } if (recordOpen) { setRecordOpen(false); } queryInput.focus(); }
+        else if (e.key === "?") { go("settings"); $("keys").scrollIntoView({ block: "nearest" }); }
+        else if (e.key === "r") { refreshAll(); }
+        else if (VIEWS[Number(e.key) - 1]) { go(VIEWS[Number(e.key) - 1]); }
+        else if ((e.key === "j" || e.key === "k") && view === "activity" && !(narrow.matches && recordOpen)) { moveInList(e.key === "j" ? 1 : -1); }
+        else if (e.key === "a" || e.key === "d") { armByKey(e.key); }
+      });
+      // Only an approval that is on screen can be armed. Otherwise the key brings it into view and stops there.
+      function armByKey(key) {
+        const showing = recordVisible() && selected && selected.card && isAnswerable(selected.card) ? selected.card : null;
+        const card = showing || firstAnswerable();
+        if (!card) { return; }
+        if (!showing) {
+          if (view !== "activity") { go("activity"); }
+          select({ card: card }, true);
+          $("record-title").focus();
+          announce("Opened: " + (card.row.explanation || actionText(card.row)) + " Press " + key.toUpperCase() + " again to answer.");
+          return;
+        }
+        const btn = key === "a" ? card.approve : card.deny;
+        if (btn.dataset.armed !== "1") { btn.click(); }
+        btn.focus();
+      }
+
+      applyTheme();
+      syncKeys();
+      readUrl();
+      renderRecord();
+      loadModes();
+      checkHealth();
+      refreshStats();
+      refreshPending();
+      setInterval(checkHealth, 10000);
+      setInterval(refreshStats, 5000);
+      setInterval(refreshPending, PENDING_POLL_MS);
+      setInterval(() => {
+        entries.forEach((e) => { e.btn.querySelector(".t").textContent = shortAge(e.row.ts); });
+        renderList();
+        if (view === "sessions") { renderSessions(); }
+      }, 30000);
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { refreshPending(); } });
+    })();
+  </script>
+</body>
+</html>
