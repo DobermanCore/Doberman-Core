@@ -3357,10 +3357,8 @@ class DestructiveCommandRule:
             if _is_environment_dump_segment(raw_segment):
                 worst = _max_result(worst, _environment_dump_auth())
                 continue
-            has_git_config_params = any(
-                _ENV_ASSIGNMENT.match(t) and t.startswith("GIT_CONFIG_PARAMETERS=")
-                for t in raw_segment
-            )
+            # Whole command, not this segment: an earlier `export NAME=...;` sets it too.
+            has_git_config_params = "GIT_CONFIG_PARAMETERS" in command
             consumed_value_opt: list[bool] = []
             tokens = argv_from_tokens(raw_segment, consumed_value_option=consumed_value_opt)
             if not tokens:
