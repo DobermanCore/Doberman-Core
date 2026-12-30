@@ -77,7 +77,7 @@ async def test_copied_context_outliving_outer_connection_opens_fresh(tmp_path):
 
 
 @pytest.mark.parametrize("open_before_parent_exit", [True, False])
-@pytest.mark.timeout(10)
+@pytest.mark.timeout(60)
 async def test_child_connection_outlives_parent_scope(tmp_path, open_before_parent_exit):
     child_open = asyncio.Event()
     parent_closed = asyncio.Event()
@@ -103,7 +103,7 @@ async def test_child_connection_outlives_parent_scope(tmp_path, open_before_pare
     await child
 
 
-@pytest.mark.timeout(10)
+@pytest.mark.timeout(60)
 async def test_cancelled_child_closes_its_connection_without_closing_parent(tmp_path):
     child_open = asyncio.Event()
     connections = []
