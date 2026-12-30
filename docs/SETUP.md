@@ -592,7 +592,7 @@ directory).
 The page is one column. From the top: a one-row header, the approvals waiting on you, the recent
 sessions, the decision feed, and a footer. The header holds the project name, one guard state (`On
 guard`, `2 waiting`, `Reconnecting`), the security mode, and `Settings`. A dropped live connection or a
-failed refresh replaces the guard state and adds a sentence under the header, never silently.
+failed refresh replaces the guard state (`Reconnecting, 1 waiting`) and is explained on the page, never silently.
 
 `Sessions` groups the decisions already loaded by the agent session that made them, and says how many
 decisions that is (`from the last 50 decisions`). Each row shows the first 8 characters of the session

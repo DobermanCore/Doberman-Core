@@ -1027,8 +1027,12 @@ _HTML_SHELL = """<!doctype html>
       var guardStatus = document.getElementById("guard-status");
       var guardLabel = document.getElementById("guard-label");
       var waitingCount = null;
-      var currentEnforcement = "enforce";
-      var lastGuardText = null;
+      // Null until /api/stats answers, and again whenever it fails: the page
+      // cannot claim "On guard" without knowing the dial.
+      var currentEnforcement = null;
+      var announcedWaiting = null;
+      var announcedEnforcement = null;
+      var ENFORCEMENT_GUARD_TEXT = { enforce: "On guard", monitor: "Monitoring only", off: "Not guarding" };
       // One guard state for the whole header. A broken connection outranks
       // everything (nothing below it can be trusted to be current), then
       // approvals waiting, then the enforcement dial: "On guard" is only ever
@@ -1038,34 +1042,47 @@ _HTML_SHELL = """<!doctype html>
         if (conn.health === "unauthorized" || conn.health === "down") {
           text = "Disconnected"; state = "err";
         } else if (conn.feed === "dropped" || pendingStale) {
-          text = "Reconnecting"; state = "err";
+          text = "Reconnecting" + (waitingCount ? ", " + waitingCount + " waiting" : ""); state = "err";
         } else if (conn.health !== "ok" || conn.feed !== "open" || waitingCount === null) {
           text = "Connecting"; state = "";
         } else if (waitingCount > 0) {
           text = waitingCount + " waiting"; state = "alert";
-        } else if (currentEnforcement === "off") {
-          text = "Not guarding"; state = "err";
-        } else if (currentEnforcement === "monitor") {
-          text = "Monitoring only"; state = "warn";
+        } else if (!ENFORCEMENT_GUARD_TEXT[currentEnforcement]) {
+          text = "Connecting"; state = "";
         } else {
-          text = "On guard"; state = "ok";
+          text = ENFORCEMENT_GUARD_TEXT[currentEnforcement];
+          state = { enforce: "ok", monitor: "warn", off: "err" }[currentEnforcement];
         }
         guardStatus.className = "status-pill" + (state ? " " + state : "");
         guardLabel.textContent = text;
-        if (text !== lastGuardText) {
-          lastGuardText = text;
-          // renderConnection announces the connection states itself.
-          if (state === "alert") {
-            announce(waitingCount + (waitingCount === 1 ? " approval" : " approvals") + " waiting on you.");
-          } else if (state === "ok" || state === "warn" || text === "Not guarding") {
-            announce(text + ". Nothing waiting on you.");
-          }
-        }
       }
-      function updateGuardStatus(count) {
+      function waitingSentence() {
+        return waitingCount
+          ? waitingCount + (waitingCount === 1 ? " approval" : " approvals") + " waiting on you."
+          : "No approvals waiting on this page.";
+      }
+      // The announcer holds one message, so what just happened (`said`) and
+      // what is left go out together. Keyed on the count, not on the pill text,
+      // so an arrival is heard while the pill says "Reconnecting". Nothing is
+      // said to be clear while an expired card still waits in the terminal.
+      function updateGuardStatus(count, said) {
         waitingCount = count;
         updateFavicon(count);
         renderGuard();
+        var changed = count !== announcedWaiting;
+        announcedWaiting = count;
+        if (!changed && !said) { return; }
+        var movedAway = Array.from(pendingCards.values()).some(function (card) { return card.expired; });
+        var left = count || !movedAway ? waitingSentence() : "";
+        if (said || left) { announce([said, left].filter(Boolean).join(" ")); }
+      }
+      function setEnforcement(enforcement) {
+        currentEnforcement = enforcement;
+        renderGuard();
+        var text = ENFORCEMENT_GUARD_TEXT[enforcement];
+        if (!text || enforcement === announcedEnforcement) { return; }
+        announcedEnforcement = enforcement;
+        announce(text + "." + (waitingCount ? " " + waitingSentence() : ""));
       }
 
       function checkHealth() {
@@ -1225,8 +1242,7 @@ _HTML_SHELL = """<!doctype html>
         enforcementBadge.title = ENFORCEMENT_TITLE[s.enforcement] || "";
         enforcementBadge.className = ENFORCEMENT_BADGE_CLASS[s.enforcement] || "badge badge-neutral";
         panelModeValue.textContent = s.mode + ", " + enforcementWord;
-        currentEnforcement = s.enforcement;
-        renderGuard();
+        setEnforcement(s.enforcement);
         currentModeName = s.mode;
         // Keep the (closed) mode selector's value in sync with reality - but
         // never while the user has the form open with an in-progress choice,
@@ -1259,6 +1275,7 @@ _HTML_SHELL = """<!doctype html>
           })
           .then(renderStats)
           .catch(function () {
+            setEnforcement(null);
             statsUpdatedEl.textContent = "couldn't refresh the totals ";
             var retryBtn = document.createElement("button");
             retryBtn.type = "button";
@@ -1647,6 +1664,14 @@ _HTML_SHELL = """<!doctype html>
         submitModeChange();
       });
 
+      // Every two-step button (Approve, Deny, lowering the mode) needs two
+      // presses. A held Enter repeats keydown, and each repeat would click.
+      document.addEventListener("keydown", function (e) {
+        if (e.repeat && (e.key === "Enter" || e.key === " ") && e.target.tagName === "BUTTON") {
+          e.preventDefault();
+        }
+      }, true);
+
       var pendingList = document.getElementById("pending-list");
       var PENDING_POLL_MS = 2000;
       // Live countdown to the DASHBOARD's own 90s authority horizon
@@ -1677,22 +1702,42 @@ _HTML_SHELL = """<!doctype html>
         return "answer within " + formatRemainingClock(msRemaining);
       }
 
+      // Returns the cards that crossed the horizon on this tick.
       function tickCountdowns() {
         var now = Date.now();
-        Array.from(pendingCards.values()).forEach(function (card) {
-          if (card.deadlineMs === null || card.expired) { return; }
+        return Array.from(pendingCards.values()).filter(function (card) {
+          if (card.deadlineMs === null || card.expired) { return false; }
           var remaining = card.deadlineMs - now;
           if (remaining > 0) {
             card.countdownEl.textContent = formatCountdown(remaining);
             card.privacyCountdownEl.textContent = formatRemainingClock(remaining);
-          } else if (!card.busy) {
-            expireCard(card);
+            return false;
           }
+          return !card.busy && expireCard(card);
         });
       }
-      setInterval(tickCountdowns, 1000);
+      function movedText(cards) {
+        if (!cards.length) { return ""; }
+        if (cards.length > 1) { return cards.length + " approvals moved to your terminal."; }
+        var what = cards[0].row.explanation || cards[0].row.action_type;
+        return "Approval moved to your terminal: " + what + (/[.!?]$/.test(what) ? "" : ".");
+      }
+      setInterval(function () {
+        var moved = tickCountdowns();
+        if (moved.length) { syncWaiting(movedText(moved)); }
+      }, 1000);
+
+      function focusPendingHeading() { document.getElementById("pending-heading").focus(); }
 
       function resolveApproval(card, decision, totpCode) {
+        // Disabling the focused button drops focus to <body>. Remember it, and
+        // give it back once the request settles unless the user moved on.
+        var focused = card.li.contains(document.activeElement) ? document.activeElement : null;
+        function restoreFocus(target) {
+          var now = document.activeElement;
+          if (!focused || (now && now !== document.body && now !== focused)) { return; }
+          if (target && !target.disabled) { target.focus(); } else { focusPendingHeading(); }
+        }
         card.busy = true;
         syncCardButtons(card);
         card.errorEl.textContent = "";
@@ -1716,9 +1761,9 @@ _HTML_SHELL = """<!doctype html>
               ? "Approved - released to the agent."
               : "Denied - the action was blocked.";
             card.li.appendChild(done);
-            announce(done.textContent);
-            syncWaiting();
-            setTimeout(function () { removeCard(card); }, 1500);
+            syncWaiting(done.textContent);
+            restoreFocus(null);
+            setTimeout(function () { removeCard(card); syncWaiting(); }, 1500);
             return null;
           }
           return res.json().catch(function () { return {}; }).then(function (data) {
@@ -1731,6 +1776,7 @@ _HTML_SHELL = """<!doctype html>
           card.busy = false;
           syncCardButtons(card);
           card.errorEl.textContent = (err && err.message) || "couldn't resolve - try again";
+          restoreFocus(focused);
           refreshPending();
         });
       }
@@ -1760,7 +1806,7 @@ _HTML_SHELL = """<!doctype html>
 
       // A session is named by the first 8 characters of its id, everywhere on
       // the page; the full id never reaches the DOM. Two loaded ids that start
-      // alike get a start..end form, so one label never names two sessions.
+      // alike get a start..end form, then a number, so one label never names two sessions.
       var sessionLabels = new Map();
       function sessionLabel(id) {
         if (!id) { return "No session id"; }
@@ -1768,6 +1814,8 @@ _HTML_SHELL = """<!doctype html>
           var used = Array.from(sessionLabels.values());
           var short = id.slice(0, 8);
           if (used.indexOf(short) !== -1) { short = id.slice(0, 4) + ".." + id.slice(-4); }
+          var base = short;
+          for (var n = 2; used.indexOf(short) !== -1; n += 1) { short = base + " (" + n + ")"; }
           sessionLabels.set(id, short);
         }
         return sessionLabels.get(id);
@@ -1806,10 +1854,11 @@ _HTML_SHELL = """<!doctype html>
         });
       }
 
-      function syncWaiting() {
+      // `said`: what just happened, announced together with what is left.
+      function syncWaiting(said) {
         var waiting = waitingCards().length;
         document.title = (waiting ? "(" + waiting + ") " : "") + DASH_BASE_TITLE;
-        updateGuardStatus(waiting);
+        updateGuardStatus(waiting, said);
         renderSessionsSoon();
       }
 
@@ -1817,22 +1866,20 @@ _HTML_SHELL = """<!doctype html>
         var hadFocus = card.li.contains(document.activeElement);
         card.li.remove();
         pendingCards.delete(card.row.id);
-        if (hadFocus) { document.getElementById("pending-heading").focus(); }
-        syncWaiting();
+        if (hadFocus) { focusPendingHeading(); }
       }
 
       // Past the dashboard's own horizon the challenge has moved to the
       // terminal/GUI channel: one quiet line, below anything still answerable.
       function expireCard(card) {
-        if (card.expired) { return; }
+        if (card.expired) { return false; }
         var hadFocus = card.li.contains(document.activeElement);
         card.expired = true;
         syncCardButtons(card);
         card.li.classList.add("expired");
         pendingList.appendChild(card.li);
-        if (hadFocus) { document.getElementById("pending-heading").focus(); }
-        announce("Approval moved to your terminal: " + (card.row.explanation || card.row.action_type));
-        syncWaiting();
+        if (hadFocus) { focusPendingHeading(); }
+        return true;
       }
 
       var TRIFECTA_CODES = ["lethal_trifecta", "correlated_trifecta"];
@@ -1865,6 +1912,9 @@ _HTML_SHELL = """<!doctype html>
       function renderPending(rows) {
         // The empty state is CSS-only (`#pending-list:not(:empty) ~
         // #pending-empty`) - a list with no children is enough to reveal it.
+        // Expire before removing: the server drops a row at the same 90s, and
+        // an approval that moved must not read as one that was answered.
+        var moved = tickCountdowns();
         var listed = new Set(rows.map(function (row) { return row.id; }));
         Array.from(pendingCards.values()).forEach(function (card) {
           // A resolving card stays until its own request settles.
@@ -1877,8 +1927,7 @@ _HTML_SHELL = """<!doctype html>
           pendingList.insertBefore(card.li, pendingList.querySelector("li.expired"));
           renderCardContext(card);
         });
-        tickCountdowns();
-        syncWaiting();
+        syncWaiting(movedText(moved.concat(tickCountdowns())));
       }
 
       function buildPendingCard(row) {
@@ -2281,6 +2330,7 @@ _HTML_SHELL = """<!doctype html>
       var feedSessionChipText = document.getElementById("feed-session-chip-text");
       var sessionRows = new Map();
       var sessionSelectSignature = "";
+      var sessionOptionKeys = [];
       var TICK_LETTER = { PASS: "P", AUTH: "A", BLOCK: "B" };
 
       function knownRole(role) { return role && role !== "unknown" ? role : ""; }
@@ -2374,11 +2424,13 @@ _HTML_SHELL = """<!doctype html>
 
         // <=640px: the same choice as one native select, refilled only when an
         // option really changed (an open picker must not be rebuilt).
-        var options = [["all", "All sessions"]].concat(sessions.map(function (session) {
-          return ["s:" + (session.key ? sessionLabel(session.key) : ""),
+        var options = [["all", "All sessions"]].concat(sessions.map(function (session, i) {
+          return [String(i),
             sessionLabel(session.key) + (session.role ? " " + session.role : "") +
             (session.waiting ? ", " + session.waiting + " waiting" : "")];
         }));
+        // An option's value is its index here, never its label.
+        sessionOptionKeys = sessions.map(function (session) { return session.key; });
         var signature = JSON.stringify(options);
         if (signature !== sessionSelectSignature) {
           sessionSelectSignature = signature;
@@ -2391,7 +2443,7 @@ _HTML_SHELL = """<!doctype html>
           });
         }
         sessionSelect.value = activeSession === null
-          ? "all" : "s:" + (activeSession ? sessionLabel(activeSession) : "");
+          ? "all" : String(sessionOptionKeys.indexOf(activeSession));
         pendingCards.forEach(renderCardContext);
       }
 
@@ -2415,10 +2467,8 @@ _HTML_SHELL = """<!doctype html>
         renderSessions();
       });
       sessionSelect.addEventListener("change", function () {
-        var chosen = collectSessions().filter(function (session) {
-          return "s:" + (session.key ? sessionLabel(session.key) : "") === sessionSelect.value;
-        })[0];
-        setSessionFilter(chosen ? chosen.key : null);
+        var key = sessionOptionKeys[Number(sessionSelect.value)];
+        setSessionFilter(key === undefined ? null : key);
       });
       feedSessionChip.addEventListener("click", function () {
         setSessionFilter(null);

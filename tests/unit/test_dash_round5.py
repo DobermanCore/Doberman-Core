@@ -326,11 +326,11 @@ def test_mobile_pending_empty_is_a_single_line_not_a_dashed_box(tmp_path):
     html = _index_html(tmp_path)
     # Round 9: this is now a base (unconditional) rule, not mobile-only - see
     # test_dash_round9.py - so it holds at every width, this one included.
-    start = html.index("#pending-empty {")
+    start = html.index("\n  #pending-empty {")
     end = html.index("}", start)
     block = html[start:end]
-    assert "border" not in block
-    assert "text-align" not in block
+    assert "border: none" in block
+    assert "text-align: left" in block
 
 
 # --------------------------------------------------------------------------

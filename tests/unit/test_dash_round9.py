@@ -79,10 +79,10 @@ def test_d_is_documented_only_as_deny_in_the_shortcuts_panel(tmp_path):
 
 def test_pending_empty_is_compact_unconditionally(tmp_path):
     html = _index_html(tmp_path)
-    start = html.index("#pending-empty {")
+    start = html.index("\n  #pending-empty {")
     end = html.index("}", start)
     block = html[start:end]
-    assert "border" not in block and "padding" not in block
+    assert "padding: .4rem 0; border: none; text-align: left; font-size: var(--fs-1);" in block
     # No longer a mobile-only override (test_dash_round5.py) - the compact
     # rule now applies at every width.
     media_start = html.rindex("@media (max-width: 640px) {")

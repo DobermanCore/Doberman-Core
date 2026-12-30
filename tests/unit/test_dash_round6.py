@@ -298,8 +298,10 @@ def test_horizon_crossing_announces_exactly_once_per_card(tmp_path):
     html = _index_html(tmp_path)
     start = html.index("function expireCard(card) {")
     block = html[start : html.index("\n      }", start)]
-    guard = block.index("if (card.expired) { return; }")
-    assert guard < block.index('announce("Approval moved to your terminal: "')
+    assert block.index("if (card.expired) { return false; }") < block.index("return true;")
+    # Only cards that crossed on this tick are announced.
+    assert "return !card.busy && expireCard(card);" in html
+    assert 'return "Approval moved to your terminal: " + what' in html
 
 
 # --------------------------------------------------------------------------

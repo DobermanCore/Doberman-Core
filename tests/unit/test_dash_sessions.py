@@ -88,3 +88,32 @@ def test_served_page_has_the_sessions_strip(tmp_path):
     assert 'id="sessions-list"' in html
     assert 'id="session-select"' in html
     assert ".innerHTML" not in html
+
+
+def test_outcome_and_what_is_left_are_one_announcement():
+    """The announcer holds one message: a second one in the same tick wins."""
+    assert "syncWaiting(done.textContent);" in _function("resolveApproval")
+    assert "announce(" not in _function("resolveApproval")
+    assert "announce(" not in _function("expireCard")
+    assert "announce(" not in _function("renderGuard")
+    block = _function("updateGuardStatus")
+    assert "count !== announcedWaiting" in block
+    assert block.count("announce(") == 1
+
+
+def test_on_guard_needs_a_loaded_enforcement_dial():
+    assert "var currentEnforcement = null;" in _HTML_SHELL
+    assert "setEnforcement(null);" in _function("refreshStats")
+    block = _function("renderGuard")
+    unknown = block.index("!ENFORCEMENT_GUARD_TEXT[currentEnforcement]")
+    assert unknown < block.index("text = ENFORCEMENT_GUARD_TEXT[currentEnforcement];")
+
+
+def test_session_labels_are_unique_and_never_option_values():
+    assert "for (var n = 2; used.indexOf(short) !== -1; n += 1)" in _function("sessionLabel")
+    assert "sessionOptionKeys[Number(sessionSelect.value)]" in _HTML_SHELL
+
+
+def test_a_held_key_cannot_complete_a_two_step_button():
+    start = _HTML_SHELL.index('if (e.repeat && (e.key === "Enter" || e.key === " ")')
+    assert "e.preventDefault();" in _HTML_SHELL[start : start + 200]
