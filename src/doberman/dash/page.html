@@ -25,7 +25,7 @@
     --line: light-dark(rgb(26 26 24 / .11), rgb(236 236 234 / .09));
     --line-2: light-dark(rgb(26 26 24 / .24), rgb(236 236 234 / .2));
     --edge: light-dark(#85857f, #72726d);
-    --pass: light-dark(#1b7a3d, #56c27b);
+    --pass: light-dark(#197439, #56c27b);
     --auth: light-dark(#855300, #eab04a);
     --block: light-dark(#b9231b, #f4675d);
     --ambient: light-dark(#8b3a86, #d58ad0);
@@ -133,6 +133,7 @@
   .waiting .row { height: 40px; border-bottom: 0; border-top: 1px solid var(--line); }
   .waiting .row:hover, .waiting .row[aria-current="true"] { background: var(--auth-sel); }
   .waiting .row .end { font: 400 12px/20px var(--mono); color: var(--ink); }
+  .waiting .row .ses { color: var(--ink-2); }
   .waiting .row.expired { background: var(--bg); color: var(--ink-2); }
   .waiting .row.expired .end { font: inherit; color: var(--ink-2); }
   @container (max-width: 720px) {
@@ -272,12 +273,13 @@
     .mode { grid-template-columns: 16px 80px minmax(0, 1fr); }
     #mode-change label { flex-wrap: wrap; }
     .reason { grid-template-columns: minmax(0, 1fr) 40px; gap: 0 12px; }
+    .reason .link { min-height: 44px; }
     .reason .m { grid-area: 2 / 1 / 3 / 3; }
     .totals { grid-template-columns: 1fr auto; }
     .pref { min-height: 44px; }
   }
   @media (pointer: coarse) {
-    .nav a, .row, .btn, .btn.small, .field, .earlier button, .foot .link, .jump, .query { min-height: 44px; }
+    .nav a, .row, .btn, .btn.small, .field, .earlier button, .link, .jump, .query { min-height: 44px; }
     .seg button { min-height: 42px; }
   }
   @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important; } }
@@ -1442,7 +1444,11 @@
         const hit = (text) => words.every((word) => text.toLowerCase().indexOf(word) !== -1);
         options = COMMANDS.filter(([name]) => hit(name)).map(([name, run, key]) => ({ name: name, run: run, key: key }));
         if (words.length) {
-          entries.slice().reverse().filter((e) => hit(e.text + " " + e.row.id + " " + displayVerdict(e.row))).slice(0, 8).forEach((e) => {
+          // A bare number, or "decision 4182", names one row; it comes first.
+          const id = words[words.length - 1].replace(/^#/, "");
+          const named = (e) => String(e.row.id) === id;
+          entries.slice().reverse().filter((e) => named(e) || hit(e.text + " " + displayVerdict(e.row)))
+            .sort((x, y) => named(y) - named(x)).slice(0, 8).forEach((e) => {
             options.push({ name: headline(e.row), kind: displayVerdict(e.row), key: shortAge(e.row.ts),
               run: () => { go("activity"); select({ entry: e }, true); $("record-title").focus(); } });
           });
