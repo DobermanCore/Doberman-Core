@@ -6,6 +6,32 @@ gets its own [notes on GitHub](https://github.com/DobermanCore/Doberman-Core/rel
 
 Not yet released: [`changelog.d/`](changelog.d/), compiled into the next version.
 
+## v0.22.0 — 2026-12-31
+Fewer ways around the git, delete and package rules, and a redesigned dashboard
+
+### Security
+- Packages run through `npx`, `npm exec` and `pipx run` are now checked against the dependency lists, and known-malicious ones are blocked (#743, thanks @harmehak0173)
+- Deleting test files or test directories with `rm`, `git rm` or a Windows shell command now requires authentication (#747, thanks @harmehak0173)
+- Saving over an unreadable policy now fails instead of silently restoring looser approval defaults (#790, thanks @jasperdingg)
+- Two processes can no longer both take over a crashed process's 2FA lock and accept the same code (#845, thanks @jasperdingg)
+- More `git push` forms that reach a protected branch are now blocked or need authentication, including `HEAD` force-pushes, mirrors, `git send-pack` and `xargs git push` (#855, #872, thanks @shravan606756, @harmehak0173)
+- Dangerous commands placed after a redirect, or run through `xargs` or `find -exec`, are now caught in more cases (#880)
+
+### Added
+- `doberman doctor` warns when git does not ignore a repository's `.doberman/` directory; it never edits `.gitignore` (#832, thanks @Mr45401)
+- The benchmark harness can run the BIPIA email and table suites on data you supply; results are in `docs/BENCHMARKS.md` (#849)
+- `/api/health` reports the package version, the dashboard's features and a contract version; `docs/COMPANION-CONTRACT.md` lists what stays stable for companion tools (#851)
+- `doberman plugins list --json` prints the enabled allowlist and every installed plugin with its state, without loading any plugin (#857, thanks @Aadithya-kl)
+- `doberman doctor` and the session-start warning report hook commands that other programs added or changed since `install-hooks` (#860, thanks @harmehak0173)
+
+### Changed
+- `doberman dash` has a new layout: a filterable decision list with reasons beside it, one line per agent session, a command palette, and decision links (#873)
+- Dashboard approvals ignore double-clicks, wait for all six digits when a code is needed, and never swap the approval you are reading (#873)
+
+### Fixed
+- `/api/resolve` and `/api/mode` return a 400 instead of a 500 when the JSON body is not an object (#854, thanks @seung-waedet)
+- A badly encoded `.doberman/policies.yaml` now warns and falls back instead of crashing the CLI; saving still refuses to overwrite it (#878, thanks @Saksham576)
+
 ## v0.21.0 — 2026-11-15
 Opt-in Windows Hello-required mode: 2FA approvals become Hello signatures, no secret on disk
 
