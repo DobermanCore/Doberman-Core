@@ -122,7 +122,7 @@ def _load_webhook_config(repo_root: str) -> dict | None:
         return None
     try:
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
         logger.warning("audit_webhook: could not read %s; webhook sink disabled", path)
         return None
     if not isinstance(raw, dict):

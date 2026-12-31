@@ -17,6 +17,7 @@ from doberman.cli.main import app
 from doberman.config import (
     PolicyFileUnreadableError,
     ensure_policy_saveable,
+    load_active_role,
     load_approval_memory_seconds,
     load_policy,
     save_policy,
@@ -189,3 +190,30 @@ def test_dashboard_mode_change_over_a_corrupt_policy_is_a_400(tmp_path):
     assert "policies.yaml" in resp.json()["error"]
     assert policy_file.read_text(encoding="utf-8") == _CORRUPT
     assert asyncio.run(read_policy_changes(str(tmp_path))) == []
+
+
+def test_badly_encoded_policy_warns_and_save_still_refuses(tmp_path, caplog):
+    # #875: one non-UTF-8 byte must warn and return None, not crash the CLI,
+    # and saving must still refuse to overwrite the broken file.
+    policy_file = tmp_path / ".doberman" / "policies.yaml"
+    policy_file.parent.mkdir(parents=True)
+    policy_file.write_bytes(b"mode: strict\n\xff\n")
+
+    with caplog.at_level("WARNING", logger="doberman.config"):
+        assert load_policy(str(tmp_path)) is None
+    assert "ignoring saved policy" in caplog.text
+    assert load_approval_memory_seconds(str(tmp_path)) == 0
+
+    with pytest.raises(PolicyFileUnreadableError, match="policies.yaml"):
+        save_policy(recommend_policy(), str(tmp_path))
+    assert policy_file.read_bytes() == b"mode: strict\n\xff\n"
+
+
+def test_badly_encoded_role_file_falls_back_to_most_restrictive(tmp_path):
+    # Same decode crash in the sibling loader in config.py.
+    role_file = tmp_path / ".doberman" / "role.yaml"
+    role_file.parent.mkdir(parents=True)
+    role_file.write_bytes(b"role: custom\xff\n")
+    role = load_active_role(str(tmp_path))
+    assert role is not None
+    assert role.name == "restricted"
