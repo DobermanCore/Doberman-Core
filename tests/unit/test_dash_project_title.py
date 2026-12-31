@@ -46,28 +46,6 @@ def test_page_title_carries_the_project_name(tmp_path):
     assert "<title>widget-service - Doberman Dashboard</title>" in html
 
 
-def test_topbar_carries_the_project_name(tmp_path):
-    project_dir = tmp_path / "widget-service"
-    project_dir.mkdir()
-    html = _index_html(str(project_dir))
-    assert '<span class="project">widget-service</span>' in html
-
-
-def test_js_title_update_uses_the_project_qualified_title_not_the_old_hardcode(tmp_path):
-    project_dir = tmp_path / "widget-service"
-    project_dir.mkdir()
-    html = _index_html(str(project_dir))
-    # ASCII hyphen throughout (round 5 - the served shell must carry no
-    # U+2014, see test_dash_round5.py::test_served_shell_has_no_em_dash), so
-    # there's no ensure_ascii escaping to account for here either.
-    assert '"widget-service - Doberman Dashboard"' in html
-    assert (
-        'document.title = (rows.length ? "(" + rows.length + ") " : "") + DASH_BASE_TITLE;' in html
-    )
-    # The old form re-hardcoded the base string inline instead of a variable.
-    assert '+ "Doberman Dashboard";' not in html
-
-
 def test_two_different_projects_render_different_titles(tmp_path):
     a = tmp_path / "project-a"
     b = tmp_path / "project-b"

@@ -18,7 +18,7 @@ Your AI coding agent can run `rm -rf` on your repo, leak your API keys, or get t
 </div>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/DobermanCore/Doberman-Core/main/docs/assets/dash-demo.gif" alt="The doberman demo attack reel against the live dashboard: a secret exfiltration, a destructive rm -rf, a protected-branch force push, a smuggled-token egress and a .env read are blocked in the live feed, then a human denies a high-risk shell egress to an unknown host from the pending-approvals queue" width="820">
+  <img src="https://raw.githubusercontent.com/DobermanCore/Doberman-Core/main/docs/assets/dash-demo.gif" alt="The doberman demo attack reel against the live dashboard: a secret exfiltration, a destructive rm -rf, a protected-branch force push, a smuggled-token egress and a .env read are blocked in the live feed, then a human denies a high-risk shell egress to an unknown host from the approval that opens beside the list" width="820">
   <br>
   <em><code>doberman demo</code> against the live dashboard (<code>doberman dash</code>): five attacks blocked as they happen, then a human denies a high-risk approval.</em>
 </p>
@@ -141,9 +141,9 @@ including when a refused mode lowering skips preference tuning.
 
 Doberman now reviews every tool call your agent makes. Confirm it with `doberman doctor`, or watch
 real verdicts with `doberman demo`. MCP-proxy wiring, the dashboard, the TUI, scan, and 2FA
-(two-factor authentication) are in the [Setup guide](docs/SETUP.md). Pending-approval cards in the
-dashboard can copy their already-redacted decision details as JSON for review handoffs without
-exposing raw targets or paths. A script the agent writes and runs can answer its own prompts
+(two-factor authentication) are in the [Setup guide](docs/SETUP.md). The dashboard shows the approvals
+waiting on you, every decision with its reasons, and one line per agent session. Any approval or decision
+can be copied, and the list exported, as already-redacted JSON for a review handoff. A script the agent writes and runs can answer its own prompts
 ([Limitations](docs/LIMITATIONS.md)); `doberman doctor` checks whether Claude Code's sandbox keeps
 your 2FA secret out of its reach, and [Setup §4](docs/SETUP.md) shows the settings. On Windows,
 an opt-in Hello-required mode (`doberman 2fa hello enroll`) replaces the 2FA secret with a Windows

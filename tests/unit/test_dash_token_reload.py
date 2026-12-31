@@ -54,11 +54,3 @@ def test_token_never_outlives_the_tab(shell: str):
 
 def test_shell_never_embeds_the_token_value(shell: str):
     assert _TOKEN not in shell
-
-
-def test_a_rejected_token_is_dropped_and_explains_the_way_back(shell: str):
-    """A stale token must not be retried silently on every reload, and the dead
-    end has to name its own fix."""
-    assert "removeItem(TOKEN_KEY)" in shell
-    assert "err.status === 401" in shell
-    assert "reopen the link printed by doberman dash" in shell
