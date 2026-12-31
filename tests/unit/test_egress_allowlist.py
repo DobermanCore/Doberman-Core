@@ -127,3 +127,11 @@ def test_from_repo_with_no_config_dir_is_just_the_builtins(tmp_path):
     allowlist = EgressAllowlist.from_repo(str(tmp_path))
     assert allowlist.is_allowed("https://github.com/x") is True
     assert allowlist.is_allowed("https://not-trusted.example/") is False
+
+
+def test_load_extra_allowed_hosts_badly_encoded_fails_closed(tmp_path):
+    # #875: a non-UTF-8 byte warns and grants nothing, same as malformed YAML.
+    doberman_dir = tmp_path / ".doberman"
+    doberman_dir.mkdir()
+    (doberman_dir / ALLOWLIST_FILE).write_bytes(b"allowed_hosts:\n  - x.example\xff\n")
+    assert load_extra_allowed_hosts(str(tmp_path)) == ()
