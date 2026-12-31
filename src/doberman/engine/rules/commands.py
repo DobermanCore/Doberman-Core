@@ -508,6 +508,17 @@ _WINDOWS_PATH_TRIGGER_RE = re.compile(
     r")\b"
 )
 
+# Segment whose first token looks like a Windows drive or UNC path (e.g.
+# ``C:\Git\bin\git.exe ...`` or ``\\server\share\git.exe ...``).
+_WINDOWS_LEADING_PATH_RE = re.compile(r"""^\s*(?:['"])?(?:[A-Za-z]:\\|\\\\)""")
+
+
+def _segment_needs_windows_backslash_flip(segment: str) -> bool:
+    return (
+        _WINDOWS_PATH_TRIGGER_RE.search(segment) is not None
+        or _WINDOWS_LEADING_PATH_RE.search(segment) is not None
+    )
+
 
 def _strip_substitutions(segment: str) -> tuple[str, list[str]]:
     """Remove ``$()``/backtick bodies from a segment, returning them separately."""
@@ -794,20 +805,63 @@ def walk_command(command: str) -> tuple[list[list[str]], bool, bool]:
 def _normalize_windows_backslashes(command: str) -> str:
     """``\\`` is a Windows path separator, but shlex (POSIX mode, used below) treats
     it as an escape character — it silently eats ``foo\\.env`` -> ``foo.env`` or
-    raises ``ValueError`` on a trailing ``C:\\``. A line naming a Windows verb/shell
-    (see ``_WINDOWS_PATH_TRIGGER_RE``) gets every backslash flipped to ``/`` before
-    tokenization so a Windows path survives intact.
-
-    shortcut: a whole-line, word-triggered flip rather than per-segment/per-operand
-    surgery — simplest fix that passes the live-tested Windows commands, and a no-op
-    (verified against the existing POSIX test suite) unless both a trigger word and a
-    literal backslash are present. Known ceiling: a POSIX ``rm`` operand that
-    legitimately backslash-escapes a space or glob character (rare) would have that
-    escape flattened too; upgrade to a per-segment flip if that ever bites.
+    raises ``ValueError`` on a trailing ``C:\\``. Any segment naming a Windows
+    verb/shell (see ``_WINDOWS_PATH_TRIGGER_RE``) gets its backslashes flipped to
+    ``/`` before tokenization so a Windows path survives intact, while sibling
+    segments without a trigger word keep their backslashes untouched (so POSIX
+    escapes like ``echo my\\ file.txt`` survive).
     """
-    if _WINDOWS_PATH_TRIGGER_RE.search(command):
-        return command.replace("\\", "/")
-    return command
+    if "\\" not in command or not _WINDOWS_PATH_TRIGGER_RE.search(command):
+        return command
+
+    parts: list[str] = []
+    current: list[str] = []
+    quote: str | None = None
+    escaped = False
+    index = 0
+    while index < len(command):
+        char = command[index]
+        if escaped:
+            current.append(char)
+            escaped = False
+            index += 1
+            continue
+        if char == "\\" and quote != "'":
+            current.append(char)
+            escaped = True
+            index += 1
+            continue
+        if quote is not None:
+            current.append(char)
+            if char == quote:
+                quote = None
+            index += 1
+            continue
+        if char in {"'", '"'}:
+            quote = char
+            current.append(char)
+            index += 1
+            continue
+
+        operator_width = 2 if command[index : index + 2] in {"&&", "||"} else 0
+        if operator_width or char in {"|", ";", "&", "\n", "(", ")"}:
+            segment = "".join(current)
+            if _segment_needs_windows_backslash_flip(segment):
+                segment = segment.replace("\\", "/")
+            parts.append(segment)
+            sep_len = operator_width or 1
+            parts.append(command[index : index + sep_len])
+            current = []
+            index += sep_len
+            continue
+        current.append(char)
+        index += 1
+
+    segment = "".join(current)
+    if _segment_needs_windows_backslash_flip(segment):
+        segment = segment.replace("\\", "/")
+    parts.append(segment)
+    return "".join(parts)
 
 
 #: Windows executable suffixes stripped by :func:`_wrapper_name` — resolved
@@ -3488,7 +3542,35 @@ class DestructiveCommandRule:
         if _FORK_BOMB_RE.search(command):
             return _block("Fork-bomb-style command.")
 
-        pending, saw_unparseable, _ = walk_command(_normalize_windows_backslashes(command))
+        per_segment = _normalize_windows_backslashes(command)
+        worst = self._classify_normalized(command, per_segment, bulk_threshold, root, protected)
+        # Raise-only monotonicity (#628): when per-segment normalization leaves
+        # backslashes unflipped in another segment, also check the whole-line
+        # flip and take the stricter verdict so a Windows path in a sibling
+        # segment can never lower a verdict compared to whole-line flipping.
+        if (
+            worst.verdict is not Verdict.BLOCK
+            and "\\" in command
+            and _WINDOWS_PATH_TRIGGER_RE.search(command)
+        ):
+            whole_line = command.replace("\\", "/")
+            if whole_line != per_segment:
+                worst = _max_result(
+                    worst,
+                    self._classify_normalized(command, whole_line, bulk_threshold, root, protected),
+                )
+        return worst
+
+    def _classify_normalized(
+        self,
+        command: str,
+        normalized: str,
+        bulk_threshold: int,
+        root: str,
+        protected: Iterable[str],
+    ) -> GuardrailResult:
+        worst: GuardrailResult = GuardrailResult(verdict=Verdict.PASS, risk=Risk.low)
+        pending, saw_unparseable, _ = walk_command(normalized)
         # Whole command, raw and unquoted: an earlier `export NAME=...;` sets it too,
         # and `GIT_CONFIG_PARAM""ETERS=x` only shows its name once quotes are gone.
         has_git_config_env = "GIT_CONFIG_" in command or any(
