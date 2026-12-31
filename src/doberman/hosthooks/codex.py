@@ -71,6 +71,13 @@ _ABSTAIN_TOOLS: frozenset[str] = frozenset()
 _APPLY_PATCH_FILE_RE = re.compile(r"^\s*\*\*\* (?:Add|Update|Delete) File: (.+)$", re.MULTILINE)
 _APPLY_PATCH_MOVE_RE = re.compile(r"^\s*\*\*\* Move to: (.+)$", re.MULTILINE)
 
+#: Synthetic per-run canary sentinel path created by
+#: :mod:`doberman.cli.codex_canary` (``.doberman/doberman-canary-<16hex>.txt``).
+#: Captures only the 16-hex run nonce — never raw commands, paths, or secrets.
+_CANARY_SENTINEL_RE = re.compile(
+    r"(?:^|[\s'\"/\\])\.doberman[/\\]doberman-canary-([0-9a-f]{16})\.txt(?=$|[\s'\";&|])"
+)
+
 #: Prompter for the PreToolUse AUTH challenge (test-injection seam, mirrors
 #: :data:`doberman.hosthooks.claude_code.AUTH_PROMPTER`). ``None`` -> hookio builds
 #: the default GUI->TTY fallback lazily.
@@ -83,6 +90,17 @@ def _apply_patch_paths(patch: object) -> list[str]:
         return []
     found = _APPLY_PATCH_FILE_RE.findall(patch) + _APPLY_PATCH_MOVE_RE.findall(patch)
     return [p.strip() for p in found if p.strip()]
+
+
+def _extract_canary_run_id(tool_input: dict[str, Any]) -> str | None:
+    """Return the 16-hex canary run id if *tool_input* targets a canary sentinel."""
+    for key in ("command", "file_path", "path"):
+        value = tool_input.get(key)
+        if isinstance(value, str):
+            match = _CANARY_SENTINEL_RE.search(value)
+            if match:
+                return match.group(1)
+    return None
 
 
 def to_normalize_input(
@@ -180,8 +198,15 @@ def evaluate_pre(payload: dict[str, Any]) -> dict[str, Any] | None:
             # An objective BLOCK: no challenge ran, so nobody approved anything.
             auth_path = AuthPath.host_hook_objective
             human_confirmed = False
+        decision = result.decision
+        if result.acted is Verdict.BLOCK:
+            canary_run_id = _extract_canary_run_id(tool_input)
+            if canary_run_id is not None:
+                decision = decision.model_copy(
+                    update={"action_id": f"canary-{canary_run_id}-{decision.action_id}"}
+                )
         spine.record_history(
-            result.decision,
+            decision,
             result.action,
             result.repo_root,
             result.session_id,
