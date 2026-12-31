@@ -1,0 +1,24 @@
+# Optional local hooks (see CONTRIBUTING.md): the lint commands of .github/workflows/ci.yml.
+# They run the tools of the dev extra and only check: no hook may change a file.
+# always_run: without it, a commit that only deletes files would skip the hooks.
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: ruff check .
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: ruff-format
+        name: ruff format --check
+        entry: ruff format --check .
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: lint-imports
+        name: lint-imports
+        entry: lint-imports
+        language: system
+        pass_filenames: false
+        always_run: true

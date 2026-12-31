@@ -23,6 +23,17 @@ python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 ```
 
+Optionally, let git run the lint checks before each commit:
+
+```bash
+pre-commit install
+```
+
+The hooks run `ruff check .`, `ruff format --check .` and `lint-imports`, the same commands as CI.
+They only report problems and never change your files. They use the tools from the `dev` extra, so
+commit with the virtual environment active. To run them without a commit, use
+`pre-commit run --all-files`.
+
 ## Run the checks
 
 Run these before opening a PR:
