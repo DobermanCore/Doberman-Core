@@ -3073,3 +3073,60 @@ def test_git_push_plain_feature_still_passes_871(command):
     """#871: plain git push origin feature and non-push xargs git commands still PASS."""
     result = _cmd(command, action_type=ActionType.git_op)
     assert result.verdict is Verdict.PASS
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo x | xargs rm -rf /",
+        "echo x | xargs -n 1 sudo rm -rf /",
+        "echo x | /usr/bin/xargs /bin/rm -rf /",
+        "echo x | xargs bash -c 'rm -rf /'",
+        "echo x | xargs -I{} sh -c 'git push -f origin main'",
+        "echo x | xargs -n1 xargs git push -f origin main",
+        "echo x | xargs mkfs.ext4 /dev/sda",
+        "echo x | xargs rm .doberman/policies.yaml",
+        "echo x | xargs -0I {} rm -rf /",
+        "echo x | xargs -0n 1 rm -rf /",
+        "echo x | xargs -l rm -rf /",
+        "echo x | xargs --replace rm -rf /",
+        "echo x | xargs --max-lines rm -rf /",
+        "echo x | xargs --eof rm -rf /",
+        "echo x | xargs --max-a 1 rm -rf /",
+        "echo x | xargs --process-slot-var N rm -rf /",
+        "echo x | xargs -J % rm -rf /",
+        "echo x | xargs -- rm -rf /",
+    ],
+)
+def test_xargs_does_not_hide_a_blocked_command(command):
+    assert _cmd(command).verdict is Verdict.BLOCK
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo x | xargs bash -c 'echo hi'",
+        "echo x | xargs git reset --hard",
+        "echo x | xargs rm .env",
+    ],
+)
+def test_xargs_does_not_hide_a_command_that_needs_auth(command):
+    assert _cmd(command).verdict is Verdict.AUTH
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "find . -name '*.pyc' | xargs rm -f",
+        "find . -name __pycache__ | xargs rm -rf",
+        "find . -name __pycache__ -print0 | xargs -0 -I{} rm -rf {}",
+        "git ls-files | xargs grep -n 'rm -rf /'",
+        "git ls-files | xargs wc -l",
+        "echo a b | xargs -n1 echo rm -rf /",
+        "ls | xargs",
+        "ls | xargs -0",
+        "pgrep x | xargs kill -0",
+    ],
+)
+def test_ordinary_xargs_commands_still_pass(command):
+    assert _cmd(command).verdict is Verdict.PASS

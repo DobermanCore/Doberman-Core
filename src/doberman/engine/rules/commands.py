@@ -2516,17 +2516,16 @@ _KILL_OWN_JOB_TARGET_RE = re.compile(r"^(?:%\d+|%%|%\+|%-|\$!|\$\$)$")
 # xargs's own option vocabulary, so the process-kill check finds the command
 # xargs actually invokes instead of scanning every token for a kill-family
 # name (which false-fired on e.g. `xargs echo kill`).
-_XARGS_SHORT_VALUE_OPTS = {"-I", "-n", "-P", "-L", "-l", "-d", "-a", "-E", "-s"}
-_XARGS_LONG_VALUE_OPTS = {
+_XARGS_SHORT_VALUE_OPTS = frozenset("InPLdaEsJRS")
+_XARGS_SHORT_ATTACHED_VALUE_OPTS = frozenset("ile")
+_XARGS_LONG_VALUE_OPTS = (
     "--max-args",
     "--max-procs",
-    "--max-lines",
     "--delimiter",
     "--arg-file",
-    "--eof",
-    "--replace",
     "--max-chars",
-}
+    "--process-slot-var",
+)
 
 _KillOption = str | tuple[str, str | None]
 
@@ -2592,6 +2591,17 @@ def _kill_is_benign(args: list[str]) -> bool:
     return bool(operands) and all(_KILL_OWN_JOB_TARGET_RE.match(op) for op in operands)
 
 
+def _xargs_option_takes_next_token(token: str) -> bool:
+    if token.startswith("--"):
+        return any(option.startswith(token) for option in _XARGS_LONG_VALUE_OPTS)
+    for i, letter in enumerate(token[1:], start=1):
+        if letter in _XARGS_SHORT_VALUE_OPTS:
+            return i == len(token) - 1
+        if letter in _XARGS_SHORT_ATTACHED_VALUE_OPTS:
+            return False
+    return False
+
+
 def _xargs_command_start(tokens: list[str]) -> int:
     """Index of the first token after xargs's own option tokens — the
     command xargs invokes. A value-consuming xargs option eats the next
@@ -2600,14 +2610,11 @@ def _xargs_command_start(tokens: list[str]) -> int:
     i, n = 0, len(tokens)
     while i < n:
         token = tokens[i]
+        if token == "--":  # noqa: S105 — arg-parsing terminator, not a secret
+            return i + 1
         if not (token.startswith("-") and len(token) > 1):
             break
-        if token in _XARGS_SHORT_VALUE_OPTS or token in _XARGS_LONG_VALUE_OPTS:
-            i += 2 if i + 1 < n else 1
-        else:
-            # Either an attached value (`-I{}`/`--max-args=1`) or a bare
-            # flag — both advance past just this one token.
-            i += 1
+        i += 2 if _xargs_option_takes_next_token(token) and i + 1 < n else 1
     return i
 
 
@@ -3628,6 +3635,11 @@ class DestructiveCommandRule:
                     pending.extend(payload_segments)
                     saw_unparseable = saw_unparseable or payload_ambiguous
                 continue
+
+            if _wrapper_name(tokens[0]) == "xargs":
+                invoked = tokens[1:][_xargs_command_start(tokens[1:]) :]
+                if invoked:
+                    pending.append(invoked)
 
             # T3 — an interpreter payload that hands a subprocess a command
             # line (subprocess.*, os.system, child_process, ...): same rung as
