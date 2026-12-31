@@ -69,6 +69,19 @@ def test_save_refuses_to_overwrite_an_unreadable_policy_file(tmp_path, _kind, co
     assert load_approval_memory_seconds(str(tmp_path)) == 0
 
 
+def test_a_policy_file_that_is_not_utf8_reads_as_none_and_is_not_overwritten(tmp_path, caplog):
+    contents = b"mode: standard  # caf\xe9\n"
+    policy_file = _write_policy_file(tmp_path, "")
+    policy_file.write_bytes(contents)
+
+    assert load_policy(str(tmp_path)) is None
+    assert "ignoring saved policy" in caplog.text
+    assert load_approval_memory_seconds(str(tmp_path)) == 0  # the fail-closed reading
+    with pytest.raises(PolicyFileUnreadableError, match="policies.yaml"):
+        save_policy(recommend_policy(), str(tmp_path))
+    assert policy_file.read_bytes() == contents
+
+
 def test_a_missing_or_readable_policy_is_saveable(tmp_path):
     ensure_policy_saveable(str(tmp_path))  # no file yet
     save_policy(recommend_policy(), str(tmp_path))

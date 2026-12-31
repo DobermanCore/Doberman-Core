@@ -49,7 +49,7 @@ def load_extra_allowed_hosts(repo_root: str = ".") -> tuple[str, ...]:
         return ()
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
         logger.warning("could not read %s; ignoring extra egress allowlist entries", path)
         return ()
     if not isinstance(data, dict):

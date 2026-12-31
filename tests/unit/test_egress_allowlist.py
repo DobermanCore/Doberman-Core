@@ -97,6 +97,14 @@ def test_load_extra_allowed_hosts_malformed_yaml_fails_closed(tmp_path):
     assert load_extra_allowed_hosts(str(tmp_path)) == ()
 
 
+def test_load_extra_allowed_hosts_not_utf8_fails_closed(tmp_path, caplog):
+    doberman_dir = tmp_path / ".doberman"
+    doberman_dir.mkdir()
+    (doberman_dir / ALLOWLIST_FILE).write_bytes(b"allowed_hosts:\n  - caf\xe9.example.corp\n")
+    assert load_extra_allowed_hosts(str(tmp_path)) == ()
+    assert "ignoring extra egress allowlist entries" in caplog.text
+
+
 def test_load_extra_allowed_hosts_not_a_mapping_fails_closed(tmp_path):
     doberman_dir = tmp_path / ".doberman"
     doberman_dir.mkdir()

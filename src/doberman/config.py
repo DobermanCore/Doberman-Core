@@ -222,7 +222,7 @@ def load_policy(repo_root: str = ".") -> PolicyDoc | None:
         return None
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
         logger.warning("could not read %s; ignoring saved policy", path)
         return None
     if not isinstance(data, dict):
