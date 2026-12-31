@@ -3089,6 +3089,9 @@ def test_git_push_plain_feature_still_passes_871(command):
         "echo x | xargs -0I {} rm -rf /",
         "echo x | xargs -0n 1 rm -rf /",
         "echo x | xargs -l rm -rf /",
+        "echo x | xargs -lI rm -rf /",
+        "echo x | xargs -i rm -rf /",
+        "echo x | xargs -e rm -rf /",
         "echo x | xargs --replace rm -rf /",
         "echo x | xargs --max-lines rm -rf /",
         "echo x | xargs --eof rm -rf /",
@@ -3129,4 +3132,120 @@ def test_xargs_does_not_hide_a_command_that_needs_auth(command):
     ],
 )
 def test_ordinary_xargs_commands_still_pass(command):
+    assert _cmd(command).verdict is Verdict.PASS
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "2>/dev/null rm -rf /",
+        ">/dev/null rm -rf /",
+        "> out.txt rm -rf /",
+        "&>/dev/null rm -rf /",
+        "2>&1 rm -rf /",
+        "2>e 1>o rm -rf /",
+        "{fd}>o rm -rf /",
+        '>"a b" rm -rf /',
+        ">$(date) rm -rf /",
+        ">$(echo 'a b') rm -rf /",
+        ">${F:-a b} rm -rf /",
+        ">`echo a b` rm -rf /",
+        ">a\\ b rm -rf /",
+        "> \\\n o rm -rf /",
+        "rm -rf <(:) /",
+        "git push < <(ls) -f origin main",
+        "diff <(2>/dev/null rm -rf /) b",
+        "< in.txt git push -f origin main",
+        "git 2>/dev/null push -f origin main",
+        "sudo 2>/dev/null rm -rf /",
+        "env A=1 2>e rm -rf /",
+        "ls; 2>/dev/null rm -rf /",
+        'echo "$(2>/dev/null rm -rf /)"',
+        "bash -c '2>/dev/null rm -rf /'",
+        "echo x | xargs 2>/dev/null rm -rf /",
+        "2>/dev/null rm .doberman/policies.yaml",
+        "> .doberman/policies.yaml echo x",
+        "sudo -p '>' rm -rf /",
+    ],
+)
+def test_a_redirect_does_not_hide_a_blocked_command(command):
+    assert _cmd(command).verdict is Verdict.BLOCK
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo hi > out.txt",
+        "> out.txt",
+        "2>/dev/null ls",
+        "cat < in.txt | sort > out.txt",
+        "make 2>&1 | tail -5",
+        "diff <(ls a) <(ls b)",
+        "echo '2>/dev/null rm -rf /'",
+        "grep -n '>rm' notes.txt",
+        "python - <<'EOF'\nprint(1)\nEOF",
+        "git commit -m 'a > b'",
+        "pytest -q > log.txt 2>&1",
+    ],
+)
+def test_ordinary_redirects_still_pass(command):
+    assert _cmd(command).verdict is Verdict.PASS
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "rm -rf /; " + "echo a > b; " * 200,
+        "echo a > f; " * 299 + "rm -rf /",
+        "find . -exec echo {} + ; " * 128 + "rm -rf /",
+        "find . -name x -exec rm {} \\; 2>/dev/null ; " * 86 + "rm -rf /",
+        "find . " + "-exec echo a \\; " * 128 + "; rm -rf /",
+    ],
+    ids=["first", "redirects", "find-plus", "find-redirect", "one-find"],
+)
+def test_a_hidden_command_never_costs_a_long_command_its_block(command):
+    assert _cmd(command).verdict is Verdict.BLOCK
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat > index.html <<'EOF'\n" + "".join(f"<p>line {n}</p>\n" for n in range(127)) + "EOF",
+        "\n".join(f"echo l{n} >> f" for n in range(200)),
+    ],
+    ids=["html", "appends"],
+)
+def test_long_ordinary_redirects_still_pass(command):
+    assert _cmd(command).verdict is Verdict.PASS
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "find . -exec rm -rf / \\;",
+        "find . -name x -execdir git push -f origin main ';'",
+        "find . -ok rm -rf / \\;",
+        "gfind . -exec rm -rf / \\;",
+        "echo x | gxargs rm -rf /",
+        "find . -okdir sudo rm -rf / \\;",
+        "find . -exec echo {} + -exec rm -rf / \\;",
+        "find . -exec sh -c 'rm -rf /' \\;",
+        "find . -exec rm {} \\; -exec rm -rf / \\;",
+    ],
+)
+def test_find_exec_does_not_hide_a_blocked_command(command):
+    assert _cmd(command).verdict is Verdict.BLOCK
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "find . -name '*.pyc' -exec rm {} +",
+        "find . -name __pycache__ -exec rm -rf {} \\;",
+        "find . -name '*.py' -exec grep -n 'rm -rf /' {} \\;",
+        "find . -name a -exec rm -rf {} \\; -o -name b -exec rm {} \\;",
+        "find . -name x -exec",
+    ],
+)
+def test_ordinary_find_exec_still_passes(command):
     assert _cmd(command).verdict is Verdict.PASS

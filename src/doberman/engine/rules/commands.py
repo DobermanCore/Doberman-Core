@@ -37,7 +37,7 @@ import re
 import shlex
 import shutil
 import subprocess
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -719,7 +719,114 @@ _SHELL_SYNTAX_TOKENS = {
 }
 
 
-def walk_command(command: str) -> tuple[list[list[str]], bool, bool]:
+_REDIRECTION_RE = re.compile(
+    r"(?:&>>?|(?:\d+|\{\w+\})?(?:<<<|<<-?|<>|>>|>\||[<>]&?))(?:[ \t]|\\\n)*(?![(&|]|[<>](?!\())"
+)
+
+
+def _word_end(text: str, start: int) -> int:
+    index = start
+    quote: str | None = None
+    while index < len(text):
+        char = text[index]
+        opener = text[index : index + 2]
+        if char == "\\" and quote != "'":
+            index += 2
+            continue
+        if quote != "'" and (opener == "$(" or (index == start and opener in {"<(", ">("})):
+            index, _ = _substitution_end(text, index + 2)
+            continue
+        if quote is None and opener == "${":
+            end = text.find("}", index)
+            index = len(text) if end < 0 else end + 1
+            continue
+        if quote is not None:
+            if char == quote:
+                quote = None
+        elif char in "'\"`":
+            quote = char
+        elif char.isspace() or char in ";|&()<>":
+            break
+        index += 1
+    return min(index, len(text))
+
+
+def _without_redirections(text: str) -> tuple[str, list[str]]:
+    kept: list[str] = []
+    bodies: list[str] = []
+    index = 0
+    word_start = True
+    while index < len(text):
+        char = text[index]
+        if text[index : index + 2] in {"<(", ">("}:
+            end = _word_end(text, index)
+            bodies.append(text[index + 2 : end].removesuffix(")"))
+            kept.append(" ")
+            index = end
+            word_start = True
+            continue
+        if char in "<>&" or (word_start and (char.isdigit() or char == "{")):
+            match = _REDIRECTION_RE.match(text, index)
+            if match is not None:
+                end = _word_end(text, match.end())
+                if end > match.end():
+                    if text[match.end() : match.end() + 2] in {"<(", ">("}:
+                        bodies.append(text[match.end() + 2 : end].removesuffix(")"))
+                    kept.append(" ")
+                    index = end
+                    word_start = True
+                    continue
+        end = max(_word_end(text, index), index + 1)
+        kept.append(text[index:end])
+        word_start = char.isspace() or char in ";|&()<>"
+        index = end
+    return "".join(kept), bodies
+
+
+def _split_without_redirections(text: str) -> tuple[list[str], bool]:
+    segments: list[str] = []
+    ambiguous = False
+    pending = [text]
+    for _ in range(_MAX_SUBSTITUTION_DEPTH):
+        if not pending:
+            break
+        kept, bodies = _without_redirections(pending.pop())
+        pending.extend(bodies)
+        found, unterminated = _split_segments(kept)
+        segments.extend(found)
+        ambiguous = ambiguous or unterminated
+    return segments, ambiguous or bool(pending)
+
+
+def _segments_behind_redirections(command: str, known: list[list[str]]) -> list[list[str]]:
+    """Segments that only appear once redirections and process substitutions are
+    removed: ``2>/dev/null rm x`` runs ``rm``."""
+    if "<" not in command and ">" not in command:
+        return []
+    found: list[list[str]] = []
+    for text in dict.fromkeys((command, _normalize_windows_backslashes(command))):
+        segments, _, _ = walk_command(text, _split_without_redirections)
+        found.extend(tokens for tokens in segments if tokens not in known)
+    return [list(tokens) for tokens in dict.fromkeys(map(tuple, found))]
+
+
+def _drain(pending: list[list[str]], hidden: list[list[str]]) -> Iterator[list[str]]:
+    """``pending`` first, then ``hidden`` on a budget of its own, so a hidden
+    command never pushes an ordinary one past the cap."""
+    for _ in range(_MAX_COMMAND_SEGMENTS):
+        if not pending:
+            break
+        yield pending.pop()
+    for _ in range(2 * _MAX_COMMAND_SEGMENTS):
+        if not (pending or hidden):
+            break
+        yield (hidden or pending).pop()
+
+
+def walk_command(
+    command: str,
+    split: Callable[[str], tuple[list[str], bool]] = _split_segments,
+) -> tuple[list[list[str]], bool, bool]:
     """Tokenize every shell segment/substitution without stripping prefixes.
 
     Returns ``(segments, ambiguous, dynamic)``. Each segment is the raw
@@ -733,7 +840,7 @@ def walk_command(command: str) -> tuple[list[list[str]], bool, bool]:
     unterminated ``$(`` region (T6 — see ``_split_segments``) surface through
     ``ambiguous``. No command is executed.
     """
-    pending, unterminated = _split_segments(command)
+    pending, unterminated = split(command)
     segments: list[list[str]] = []
     ambiguous = unterminated
     processed = 0
@@ -743,7 +850,7 @@ def walk_command(command: str) -> tuple[list[list[str]], bool, bool]:
         segment = pending.pop()
         stripped, bodies = _strip_substitutions(segment)
         for body in bodies:
-            body_segments, body_unterminated = _split_segments(body)
+            body_segments, body_unterminated = split(body)
             pending.extend(body_segments)
             ambiguous = ambiguous or body_unterminated
         try:
@@ -2629,6 +2736,24 @@ def _xargs_invoked_command(tokens: list[str]) -> tuple[str, list[str]] | None:
     return command_tokens[0].lower(), command_tokens[1:]
 
 
+def _find_exec_commands(args: list[str]) -> list[list[str]]:
+    commands: list[list[str]] = []
+    current: list[str] | None = None
+    for arg in args:
+        if current is None:
+            if arg in {"-exec", "-execdir", "-ok", "-okdir"}:
+                current = []
+        elif arg == ";" or (arg == "+" and current[-1:] == ["{}"]):
+            commands.append(current)
+            current = None
+        else:
+            current.append(arg)
+    if current:
+        # _normalize_windows_backslashes turns the `\;` terminator into `/` and a separator.
+        commands.append(current[:-1] if current[-1] == "/" else current)
+    return [command for command in commands if command]
+
+
 def _xargs_git_push_verdict(
     tokens: list[str], protected_branches: Iterable[str]
 ) -> GuardrailResult | None:
@@ -3554,7 +3679,7 @@ class DestructiveCommandRule:
         has_git_config_env = "GIT_CONFIG_" in command or any(
             "GIT_CONFIG_" in t for segment in pending for t in segment
         )
-        processed = 0
+        hidden = _segments_behind_redirections(command, pending)
         # Set when an interpreter payload spawns a subprocess whose command
         # line we walk (see the block below) — the generic opaque_command AUTH
         # floor for that shape is applied AFTER the loop, only if nothing more
@@ -3564,9 +3689,7 @@ class DestructiveCommandRule:
         # same-tier finding discovered on a later iteration (this module's
         # existing same-tier merge — _max_result — keeps the first result).
         saw_interpreter_spawn = False
-        while pending and processed < _MAX_COMMAND_SEGMENTS:
-            processed += 1
-            raw_segment = pending.pop()
+        for raw_segment in _drain(pending, hidden):
             # Checked on the RAW segment, before argv_from_tokens strips
             # env-assignment/wrapper prefixes: `D=/dev/tcp/...; cat f > $D` or
             # `TARGET=/dev/tcp/... cat f` carry the /dev/tcp path only in the
@@ -3633,13 +3756,16 @@ class DestructiveCommandRule:
                         _normalize_windows_backslashes(payload)
                     )
                     pending.extend(payload_segments)
+                    hidden.extend(_segments_behind_redirections(payload, payload_segments))
                     saw_unparseable = saw_unparseable or payload_ambiguous
                 continue
 
-            if _wrapper_name(tokens[0]) == "xargs":
+            if _wrapper_name(tokens[0]) in {"xargs", "gxargs"}:
                 invoked = tokens[1:][_xargs_command_start(tokens[1:]) :]
                 if invoked:
                     pending.append(invoked)
+            elif _wrapper_name(tokens[0]) in {"find", "gfind"} or tokens[0].startswith("-"):
+                hidden.extend(_find_exec_commands(tokens))
 
             # T3 — an interpreter payload that hands a subprocess a command
             # line (subprocess.*, os.system, child_process, ...): same rung as
@@ -3658,6 +3784,7 @@ class DestructiveCommandRule:
                         _normalize_windows_backslashes(literal)
                     )
                     pending.extend(literal_segments)
+                    hidden.extend(_segments_behind_redirections(literal, literal_segments))
                     saw_unparseable = saw_unparseable or literal_ambiguous
 
             # #762: GIT_CONFIG_PARAMETERS environment assignment can override git
@@ -3684,7 +3811,7 @@ class DestructiveCommandRule:
                 if worst.verdict is Verdict.BLOCK:
                     return worst
 
-        if pending:
+        if pending or hidden:
             saw_unparseable = True
 
         if saw_interpreter_spawn and worst.verdict is Verdict.PASS:
