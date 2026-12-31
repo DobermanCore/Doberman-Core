@@ -175,6 +175,14 @@ def test_load_webhook_config_malformed_yaml(tmp_path: Path) -> None:
     assert _load_webhook_config(str(tmp_path)) is None
 
 
+def test_load_webhook_config_badly_encoded(tmp_path: Path) -> None:
+    # #875: a non-UTF-8 byte disables the sink with a warning, never raises.
+    d = tmp_path / ".doberman"
+    d.mkdir()
+    (d / "audit_webhook.yaml").write_bytes(b"url: https://example.com/hook\xff\n")
+    assert _load_webhook_config(str(tmp_path)) is None
+
+
 def test_load_webhook_config_bad_timeout(tmp_path: Path) -> None:
     """An invalid timeout_s falls back to the default rather than failing."""
     _write_webhook_yaml(tmp_path, url="https://example.com/audit", timeout_s="not-a-number")

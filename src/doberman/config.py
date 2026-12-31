@@ -101,7 +101,7 @@ def load_active_role(repo_root: str = ".") -> RoleDefinition | None:
         # is cached on the bytes themselves, so no staleness ceiling remains.
         raw = path.read_bytes()
         data = _parse_role_yaml_data(raw)
-    except (OSError, yaml.YAMLError):
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
         logger.warning("could not read %s; falling back to the most-restrictive role", path)
         return MOST_RESTRICTIVE_ROLE
 
@@ -222,7 +222,7 @@ def load_policy(repo_root: str = ".") -> PolicyDoc | None:
         return None
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
         logger.warning("could not read %s; ignoring saved policy", path)
         return None
     if not isinstance(data, dict):
