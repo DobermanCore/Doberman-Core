@@ -29,7 +29,7 @@ Day-to-day posture, status, and review commands.
 | `doberman dash` | Localhost-only dashboard: live decision feed, stats, and an AUTH approve/deny queue for the MCP proxy and the host hooks (run it on the folder the host works in). Needs the `dash` extra. | `--port`, `--path`/`-p` |
 | `doberman demo` | Scripted attack reel through the real decision engine. Nothing runs against a real tool or downstream server. | `--path`/`-p`, `--mode`, `--fast`, `--quiet`/`-q` |
 | `doberman monitor run` | Warm, observe-only ambient daemon (FM.2): scores non-inline activity through the same engine, never enforces. Refuses to start a second instance for the same repo. | `--path`/`-p`, `--interval`, `--mode` |
-| `doberman monitor status` | Whether the ambient monitor daemon appears to be running, plus its bus cursor and pending-event backlog. | `--path`/`-p` |
+| `doberman monitor status` | Whether the ambient monitor daemon appears to be running, plus its bus cursor and pending-event backlog. | `--path`/`-p`, `--json` |
 | `doberman revoke ELEVATION_ID` | Revoke an active role elevation by id (see `doberman status`). | `--path`/`-p` |
 | `doberman tune` | Friction report (interventions per session, top AUTH reasons) plus gated standing-elevation proposals. | `--path`/`-p`, `--json`, `--last`/`-n`, `--min-occurrences`, `--accept` |
 | `doberman memory` | Learned-memory profile: decision counts, verdict mix, most-touched path classes. Never shows a fingerprint value or raw secret. | `--path`/`-p`, `--json` |
@@ -106,7 +106,7 @@ Human-readable diagnostics use one severity vocabulary: `error:` means the comma
 
 ## Machine-readable output
 
-Four flags cover every scriptable surface: `--json` (`status`, `scan`, `doctor`, `policy-history`, `tune`, `memory`, `plugins list`) for one JSON document, `--jsonl` (`log`) for one redacted object per line, `--quiet`/`-q` (`scan`, `demo`) to suppress the human output while keeping the exit code (`demo` keeps its summary line/table, so a mismatch still fails loudly), and `--path`/`-p` (most commands) for the repository root, default `.`. When both `--json` and `--quiet` are passed to `scan`, `--json` wins.
+Four flags cover every scriptable surface: `--json` (`status`, `scan`, `doctor`, `policy-history`, `policy-versions`, `tune`, `memory`, `memory seed`, `monitor status`, `plugins list`) for one JSON document, `--jsonl` (`log`) for one redacted object per line, `--quiet`/`-q` (`scan`, `demo`) to suppress the human output while keeping the exit code (`demo` keeps its summary line/table, so a mismatch still fails loudly), and `--path`/`-p` (most commands) for the repository root, default `.`. When both `--json` and `--quiet` are passed to `scan`, `--json` wins.
 
 ### Flag naming
 
@@ -123,7 +123,7 @@ JSON output never contains a raw file path, file content, argument value, enviro
 
 ### Determinism guarantee
 
-Every `--json` document uses deterministic key ordering (`sort_keys=True`) and compact separators. Two invocations against identical state produce byte-for-byte identical output. `--jsonl` lines are deterministic per line, in the command's documented row order (newest first for `log`).
+Every `--json` document uses deterministic key ordering (`sort_keys=True`) and compact separators. Two invocations against identical state produce byte-for-byte identical output, except `monitor status --json`, whose `heartbeat_age_s` changes between runs as the heartbeat ages. `--jsonl` lines are deterministic per line, in the command's documented row order (newest first for `log`).
 
 ### `doberman scan --json` schema
 
