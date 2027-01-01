@@ -2970,6 +2970,11 @@ def monitor_run(
 @monitor_app.command("status")
 def monitor_status_cmd(
     path: str = typer.Option(".", "--path", "-p", help="Repository root to report on."),
+    as_json: bool = typer.Option(
+        False,
+        "--json",
+        help="Emit {running, heartbeat_age_s, cursor, pending_events} as one JSON document.",
+    ),
 ) -> None:
     """Report whether the ambient monitor daemon (FM.2) appears to be running.
 
@@ -2984,6 +2989,9 @@ def monitor_status_cmd(
     from doberman.monitor.daemon import monitor_status
 
     status = asyncio.run(monitor_status(path))
+    if as_json:
+        typer.echo(json.dumps(status, sort_keys=True, separators=(",", ":")))
+        return
     state = "RUNNING" if status["running"] else "NOT RUNNING"
     typer.echo(f"doberman monitor: {state}")
     if status["heartbeat_age_s"] is not None:

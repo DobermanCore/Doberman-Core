@@ -164,3 +164,50 @@ def test_plugins_list_json_sends_legacy_note_to_stderr(isolated_plugins_file: Pa
     assert json.loads(result.stdout)["enabled"] == ["bare_name"]
     assert "note:" not in result.stdout
     assert "bare_name" in result.stderr
+
+
+# --- #884: `monitor status --json` ---
+
+
+def _monitor_status_json(root: str) -> dict:
+    result = runner.invoke(app, ["monitor", "status", "--path", root, "--json"])
+    assert result.exit_code == 0, result.output
+    lines = result.stdout.strip().splitlines()
+    assert len(lines) == 1, result.stdout
+    data = json.loads(lines[0])
+    assert lines[0] == json.dumps(data, sort_keys=True, separators=(",", ":"))
+    assert set(data) == {"running", "heartbeat_age_s", "cursor", "pending_events"}
+    assert isinstance(data["running"], bool)
+    assert data["heartbeat_age_s"] is None or isinstance(data["heartbeat_age_s"], float)
+    assert isinstance(data["cursor"], int)
+    assert isinstance(data["pending_events"], int)
+    return data
+
+
+def test_monitor_status_json_never_ran(seeded_repo: str) -> None:
+    from doberman.storage.heartbeat import MONITOR_HEARTBEAT_FILE, heartbeat_path
+
+    assert not heartbeat_path(seeded_repo, filename=MONITOR_HEARTBEAT_FILE).exists()
+    data = _monitor_status_json(seeded_repo)
+    assert data["running"] is False
+    assert data["heartbeat_age_s"] is None
+
+
+def test_monitor_status_json_fresh_heartbeat(seeded_repo: str) -> None:
+    from doberman.storage.heartbeat import MONITOR_HEARTBEAT_FILE, touch_heartbeat
+
+    touch_heartbeat(seeded_repo, filename=MONITOR_HEARTBEAT_FILE)
+    data = _monitor_status_json(seeded_repo)
+    assert data["running"] is True
+    assert data["heartbeat_age_s"] is not None and data["heartbeat_age_s"] >= 0
+    assert data["cursor"] >= 0
+    assert data["pending_events"] >= 0
+
+
+def test_monitor_status_text_output_unchanged(seeded_repo: str) -> None:
+    result = runner.invoke(app, ["monitor", "status", "--path", seeded_repo])
+    assert result.exit_code == 0, result.output
+    assert result.stdout.startswith("doberman monitor: ")
+    assert "last heartbeat:" in result.stdout
+    assert "cursor:" in result.stdout
+    assert "pending events:" in result.stdout
