@@ -6,6 +6,12 @@ gets its own [notes on GitHub](https://github.com/DobermanCore/Doberman-Core/rel
 
 Not yet released: [`changelog.d/`](changelog.d/), compiled into the next version.
 
+## v0.22.1 — 2027-01-02
+Blocks more ways to delete a whole root or home directory
+
+### Security
+- Deleting your whole root or home directory through `find`, `busybox` or a spelling like `${HOME}` is now blocked; filtered `find` deletes there need authentication (#887)
+
 ## v0.22.0 — 2026-12-31
 Fewer ways around the git, delete and package rules, and a redesigned dashboard
 
