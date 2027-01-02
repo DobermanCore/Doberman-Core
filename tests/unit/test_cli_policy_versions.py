@@ -105,3 +105,14 @@ def test_verify_is_read_only_and_reports_drift(tmp_path):
     as_json = runner.invoke(app, ["policy-versions", "--path", str(tmp_path), "--verify", "--json"])
     assert as_json.exit_code == 1
     assert json.loads(as_json.stdout)["status"] == "drift"
+
+
+def test_policy_versions_refuses_a_missing_path_and_creates_nothing(tmp_path):
+    """A mistyped --path used to be created and reported as success (#883)."""
+    missing = tmp_path / "typo"
+
+    result = runner.invoke(app, ["policy-versions"] + ["--path", str(missing)])
+
+    assert result.exit_code == 2
+    assert f"error: --path {missing} does not exist" in result.output
+    assert not missing.exists()

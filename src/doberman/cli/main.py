@@ -801,6 +801,7 @@ def mode(
     otherwise your Doberman password (set via `doberman password set`). Raising
     is always frictionless.
     """
+    _require_existing_dir(path)
     if name is None:
         current = load_mode(path)
         # round 7 item 8: no policy has ever been saved for this repo, so
@@ -1180,6 +1181,7 @@ def egress_velocity(
     a TOTP code if enrolled, otherwise your Doberman password — because a
     looser threshold means fewer egress anomalies are caught.
     """
+    _require_existing_dir(path)
     doc = load_policy(path) or recommend_policy()
     current_thresholds = doc.egress_velocity_thresholds or VelocityThresholds()
 
@@ -1259,6 +1261,7 @@ def message_tone(
     stay on every decision either way — so, unlike `prefs`/`mode`, it needs no
     possession factor to change.
     """
+    _require_existing_dir(path)
     if tone is None:
         typer.echo(load_message_tone(path))
         return
@@ -1560,7 +1563,7 @@ def update() -> None:
 def _require_existing_dir(path: str) -> None:
     """Exit 2 unless ``--path`` names an existing directory.
 
-    For the commands that read a repo's ``.doberman`` state: without it, a
+    For the commands that use a repo's ``.doberman`` state: without it, a
     mistyped path is created on the spot (the DBs ``mkdir(parents=True)``) and
     the command reports on an empty repo instead of failing.
     """
@@ -3277,6 +3280,7 @@ def policy_versions(
     docs/POLICY_VERSIONS.md). Listing records the policy in force right now;
     `--verify` only reads.
     """
+    _require_existing_dir(path)
     from doberman.storage.policy_catalogue import (
         ORIGIN_OBSERVED,
         observe_current,
