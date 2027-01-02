@@ -807,7 +807,7 @@ def _hidden_segments(command: str, known: list[list[str]]) -> list[list[str]]:
     substitution (``2>/dev/null rm x`` runs ``rm``), and a ``find`` whose ``\\;`` or
     ``\\(`` :func:`_normalize_windows_backslashes` turned into a separator."""
     found: list[list[str]] = []
-    if "\\" in command and "find" in command.lower():
+    if "\\" in command:
         found.extend(
             tokens
             for tokens in walk_command(command)[0]
@@ -2807,6 +2807,7 @@ _FIND_NARROWING_TESTS = frozenset(
     }
 )
 _FIND_VALUELESS_TESTS = frozenset({"-empty", "-nouser", "-nogroup"})
+_FIND_PRINT_VALUES = {"-printf": 1, "-fprint": 1, "-fprint0": 1, "-fls": 1, "-fprintf": 2}
 _FIND_LEADING_FLAGS_RE = re.compile(r"^(?:-[EHLPXdsx]+|-O.*|--)$")
 
 
@@ -2830,7 +2831,8 @@ def _find_root_or_home_start(tokens: list[str]) -> tuple[str | None, int]:
     while i < len(tokens) and not tokens[i].startswith("-") and tokens[i] not in {"(", "!", ","}:
         starts.append(tokens[i])
         i += 1
-    return next((path for path in starts if _is_root_or_home_target(path)), None), i
+    targets = [path for path in starts if _is_root_or_home_target(path)]
+    return next((path for path in targets if path != "*"), targets[0] if targets else None), i
 
 
 def _find_delete_verdict(tokens: list[str]) -> GuardrailResult | None:
@@ -2869,6 +2871,8 @@ def _find_delete_verdict(tokens: list[str]) -> GuardrailResult | None:
             targets = [arg.replace("{}", start) for arg in command if "{}" in arg]
             deletes = bool(targets) and _deletes_named_files(command)
             whole_tree = deletes and any(_is_root_or_home_target(t) for t in targets)
+        elif token in _FIND_PRINT_VALUES:
+            i += _FIND_PRINT_VALUES[token]
         elif token in _FIND_VALUELESS_TESTS:
             narrowed = narrowed or not negated
         elif token in _FIND_NARROWING_TESTS or token.startswith("-newer"):
