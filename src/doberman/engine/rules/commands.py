@@ -269,6 +269,8 @@ _WRAPPER_VALUE_OPTIONS: dict[str, frozenset[str]] = {
     # — transparent, no options of its own, so it hides a destructive segment
     # (`builtin rm -rf /`) the same way an unstripped `command`/`exec` would.
     "builtin": frozenset(),
+    "busybox": frozenset(),
+    "toybox": frozenset(),
     # #634: strace/taskset/flock/unshare were missing entirely, so their bare
     # name shifted argv so a flag (or its value) was misread as the wrapped
     # command — a silent PASS for `strace -f rm -rf /`, `taskset -c 0 rm -rf
@@ -1122,14 +1124,16 @@ def _argv(segment: str) -> list[str] | None:
 #: ``C:/``, ``C:\*``, or the backslash-eaten ``C:*`` (see
 #: ``_normalize_windows_backslashes`` — normally already flipped to ``C:/``).
 _WINDOWS_ROOT_RE = re.compile(r"^[A-Za-z]:[/\\]?(\*)?$")
+_HOME_VARIABLE_RE = re.compile(
+    r"^\$(?:\{home(?::?[-=?+][^}]*)?\}|home(?![a-z0-9_])|env:userprofile(?![a-z0-9_]))", re.I
+)
 
 
 def _is_root_or_home_target(arg: str) -> bool:
     """True if an argument denotes ``/``, ``~``, a whole-tree wildcard, or a
     Windows drive root / home-profile variable (``C:\\``, ``~``, ``$env:USERPROFILE``)."""
     raw = arg.strip().strip("'\"")
-    if raw.lower() in {"~", "$home", "$env:userprofile"}:
-        return True
+    raw = _HOME_VARIABLE_RE.sub("~", raw)
     if _WINDOWS_ROOT_RE.match(raw):
         return True
     normalized = posixpath.normpath(raw.replace("\\", "/"))
@@ -2741,7 +2745,7 @@ def _find_exec_commands(args: list[str]) -> list[list[str]]:
     current: list[str] | None = None
     for arg in args:
         if current is None:
-            if arg in {"-exec", "-execdir", "-ok", "-okdir"}:
+            if arg in _FIND_EXEC_ACTIONS:
                 current = []
         elif arg == ";" or (arg == "+" and current[-1:] == ["{}"]):
             commands.append(current)
@@ -2752,6 +2756,86 @@ def _find_exec_commands(args: list[str]) -> list[list[str]]:
         # _normalize_windows_backslashes turns the `\;` terminator into `/` and a separator.
         commands.append(current[:-1] if current[-1] == "/" else current)
     return [command for command in commands if command]
+
+
+_FIND_NAMES = frozenset({"find", "gfind"})
+_FIND_EXEC_ACTIONS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+_FIND_DELETE_VERBS = frozenset({"rm", "unlink", "shred"})
+_FIND_NARROWING_TESTS = frozenset(
+    {
+        "-name",
+        "-iname",
+        "-path",
+        "-ipath",
+        "-wholename",
+        "-iwholename",
+        "-regex",
+        "-iregex",
+        "-size",
+        "-user",
+        "-group",
+        "-perm",
+        "-atime",
+        "-ctime",
+        "-mtime",
+        "-amin",
+        "-cmin",
+        "-mmin",
+        "-newer",
+    }
+)
+
+
+def _deletes_named_files(command: list[str]) -> bool:
+    argv = argv_from_tokens(command)
+    return bool(argv) and _wrapper_name(argv[0]) in _FIND_DELETE_VERBS
+
+
+def _find_root_or_home_start(tokens: list[str]) -> tuple[str | None, int]:
+    """The first root/home start path of a ``find``, and where its expression begins."""
+    i = 1
+    while i < len(tokens) and (tokens[i] in {"-H", "-L", "-P", "-D"} or tokens[i].startswith("-O")):
+        i += 2 if tokens[i] == "-D" else 1
+    start = None
+    while i < len(tokens) and not tokens[i].startswith("-") and tokens[i] not in {"(", "!", ","}:
+        if start is None and _is_root_or_home_target(tokens[i]):
+            start = tokens[i]
+        i += 1
+    return start, i
+
+
+def _find_delete_verdict(tokens: list[str]) -> GuardrailResult | None:
+    """BLOCK a ``find`` that deletes everything under root/home; AUTH when a test narrows it."""
+    start, i = _find_root_or_home_start(tokens)
+    if start is None:
+        return None
+    narrowed = False
+    deletes_some = False
+    while i < len(tokens):
+        token = tokens[i]
+        whole_tree = token == "-delete"  # noqa: S105 — a find action, not a secret
+        deletes = whole_tree
+        if token in _FIND_EXEC_ACTIONS:
+            command = next(iter(_find_exec_commands(tokens[i:])), [])
+            targets = [arg.replace("{}", start) for arg in command if "{}" in arg]
+            deletes = bool(targets) and _deletes_named_files(command)
+            whole_tree = deletes and any(_is_root_or_home_target(t) for t in targets)
+            i += len(command) + 1
+        elif token in _FIND_NARROWING_TESTS:
+            negated = tokens[i - 1] in {"!", "-not"}
+            matches_all = not tokens[i + 1 : i + 2] or not tokens[i + 1].strip("*")
+            narrowed = narrowed or not (negated or matches_all)
+            i += 1
+        if whole_tree and not narrowed:
+            return _block("find deletes everything under a root/home target.")
+        deletes_some = deletes_some or deletes
+        i += 1
+    if deletes_some:
+        return _auth(
+            ReasonCode.destructive_command,
+            "find deletes files across a root/home target; authentication required.",
+        )
+    return None
 
 
 def _xargs_git_push_verdict(
@@ -2866,6 +2950,8 @@ def _segment_verdict(
     # --- Catastrophic → BLOCK ---
     if cmd == "rm" and _rm_is_catastrophic(tokens):
         return _block("Recursive force-delete of a root/home/whole-tree target.")
+    if cmd in _FIND_NAMES and (found := _find_delete_verdict(tokens)) is not None:
+        return found
     if _DISK_WIPE.match(cmd):
         return _block("Disk-wipe / filesystem-format command.")
     if cmd == "dd" and any("of=/dev/" in t for t in tokens[1:]):
@@ -3689,6 +3775,8 @@ class DestructiveCommandRule:
         # same-tier finding discovered on a later iteration (this module's
         # existing same-tier merge — _max_result — keeps the first result).
         saw_interpreter_spawn = False
+        lists_root_or_home = False
+        xargs_deletes = False
         for raw_segment in _drain(pending, hidden):
             # Checked on the RAW segment, before argv_from_tokens strips
             # env-assignment/wrapper prefixes: `D=/dev/tcp/...; cat f > $D` or
@@ -3764,7 +3852,11 @@ class DestructiveCommandRule:
                 invoked = tokens[1:][_xargs_command_start(tokens[1:]) :]
                 if invoked:
                     pending.append(invoked)
-            elif _wrapper_name(tokens[0]) in {"find", "gfind"} or tokens[0].startswith("-"):
+                    xargs_deletes = xargs_deletes or _deletes_named_files(invoked)
+            elif _wrapper_name(tokens[0]) in _FIND_NAMES or tokens[0].startswith("-"):
+                if not tokens[0].startswith("-"):
+                    start, _ = _find_root_or_home_start(tokens)
+                    lists_root_or_home = lists_root_or_home or start is not None
                 hidden.extend(_find_exec_commands(tokens))
 
             # T3 — an interpreter payload that hands a subprocess a command
@@ -3821,6 +3913,12 @@ class DestructiveCommandRule:
                 "cannot be statically vetted; authentication required.",
             )
 
+        if worst.verdict is Verdict.PASS and lists_root_or_home and xargs_deletes:
+            worst = _auth(
+                ReasonCode.destructive_command,
+                "xargs deletes files listed from a root/home target; authentication required.",
+            )
+
         # ``curl ... | sh`` arrives as two segments; if the line both fetches
         # and pipes into a shell, escalate (defense-in-depth at the line level).
         if worst.verdict is Verdict.PASS and _line_fetches_and_pipes_to_shell(command):
@@ -3864,7 +3962,10 @@ def _payload_command(tokens: list[str]) -> str | None:
 
 def _line_fetches_and_pipes_to_shell(command: str) -> bool:
     has_fetch = re.search(r"\b(?:curl|wget)\b", command) is not None
-    piped_shell = re.search(r"\|\s*(?:sudo\s+)?(?:bash|sh|zsh|dash|ksh)\b", command) is not None
+    piped_shell = (
+        re.search(r"\|\s*(?:(?:sudo|busybox|toybox)\s+)*(?:bash|sh|zsh|dash|ksh)\b", command)
+        is not None
+    )
     return has_fetch and piped_shell
 
 
