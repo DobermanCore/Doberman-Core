@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
+import sysconfig
 import venv
 from collections.abc import Iterator
 from pathlib import Path
@@ -106,6 +108,13 @@ def installed_plugin_python(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     env_dir = tmp_path / "plugin-env"
     venv.EnvBuilder(with_pip=True, system_site_packages=True).create(env_dir)
     python = env_dir / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    if sys.prefix != sys.base_prefix:
+        # Inside a venv, `system_site_packages` means the base interpreter's
+        # packages, not this one's, so hand the child ours (editable installs too).
+        child_site = sysconfig.get_path("purelib", vars={"base": env_dir, "platbase": env_dir})
+        Path(child_site, "outer-venv.pth").write_text(
+            f"import site; site.addsitedir({sysconfig.get_path('purelib')!r})\n", encoding="utf-8"
+        )
     monkeypatch.setenv("PIP_TARGET", str(tmp_path / "redirected-install"))
     # Discovery is opt-in by name now (plugin_config); point the subprocess at
     # a throwaway plugins file so `_DISCOVERY_CHECK`'s `enable()` call never
