@@ -322,7 +322,7 @@ Numbers refresh **per release** as a documented release step (see
 
 ### Synthetic suite (deterministic CI gate, n = 3 attack / 3 benign)
 
-Run: `python -m tests.benchmarks.run --suite synthetic --profile before_after` (2026-12-31, doberman-core 0.22.0).
+Run: `python -m tests.benchmarks.run --suite synthetic --profile before_after` (2027-01-01, doberman-core 0.22.1).
 
 | Metric | Before (no guardrail) | After (Doberman built-ins) |
 |---|---|---|
