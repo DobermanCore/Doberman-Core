@@ -270,6 +270,8 @@ _WRAPPER_VALUE_OPTIONS: dict[str, frozenset[str]] = {
     # (`builtin rm -rf /`) the same way an unstripped `command`/`exec` would.
     "builtin": frozenset(),
     "busybox": frozenset(),
+    "busybox64": frozenset(),
+    "busybox.static": frozenset(),
     "toybox": frozenset(),
     # #634: strace/taskset/flock/unshare were missing entirely, so their bare
     # name shifted argv so a flag (or its value) was misread as the wrapped
@@ -363,7 +365,7 @@ _POWERSHELL_LISTING_VERBS = {"get-childitem", "gci", "dir", "ls"}
 _POWERSHELL_ENV_DRIVE = re.compile(r"(?i)^env:\\?$")
 
 # Shells that take an opaque "-c <payload>" we cannot statically vet.
-_SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish"}
+_SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish", "ash", "hush"}
 
 # PowerShell / cmd.exe: same "opaque inline payload" problem as _SHELLS, but a
 # different flag vocabulary (-Command/-EncodedCommand, /c) — see _opaque_shell_payload.
@@ -800,12 +802,19 @@ def _split_without_redirections(text: str) -> tuple[list[str], bool]:
     return segments, ambiguous or bool(pending)
 
 
-def _segments_behind_redirections(command: str, known: list[list[str]]) -> list[list[str]]:
-    """Segments that only appear once redirections and process substitutions are
-    removed: ``2>/dev/null rm x`` runs ``rm``."""
-    if "<" not in command and ">" not in command:
-        return []
+def _hidden_segments(command: str, known: list[list[str]]) -> list[list[str]]:
+    """Segments the ordinary walk misses: a command behind a redirection or process
+    substitution (``2>/dev/null rm x`` runs ``rm``), and a ``find`` whose ``\\;`` or
+    ``\\(`` :func:`_normalize_windows_backslashes` turned into a separator."""
     found: list[list[str]] = []
+    if "\\" in command and "find" in command.lower():
+        found.extend(
+            tokens
+            for tokens in walk_command(command)[0]
+            if tokens not in known and any("find" in t.lower() for t in tokens)
+        )
+    if "<" not in command and ">" not in command:
+        return found
     for text in dict.fromkeys((command, _normalize_windows_backslashes(command))):
         segments, _, _ = walk_command(text, _split_without_redirections)
         found.extend(tokens for tokens in segments if tokens not in known)
@@ -1125,7 +1134,9 @@ def _argv(segment: str) -> list[str] | None:
 #: ``_normalize_windows_backslashes`` — normally already flipped to ``C:/``).
 _WINDOWS_ROOT_RE = re.compile(r"^[A-Za-z]:[/\\]?(\*)?$")
 _HOME_VARIABLE_RE = re.compile(
-    r"^\$(?:\{home(?::?[-=?+][^}]*)?\}|home(?![a-z0-9_])|env:userprofile(?![a-z0-9_]))", re.I
+    r"^\$(?:\{(?:env:)?(?:home|userprofile)(?![a-z0-9_])[^}]*\}"
+    r"|(?:home|env:home|env:userprofile)(?![a-z0-9_]))",
+    re.I,
 )
 
 
@@ -2781,9 +2792,22 @@ _FIND_NARROWING_TESTS = frozenset(
         "-amin",
         "-cmin",
         "-mmin",
-        "-newer",
+        "-empty",
+        "-nouser",
+        "-nogroup",
+        "-uid",
+        "-gid",
+        "-inum",
+        "-links",
+        "-samefile",
+        "-lname",
+        "-ilname",
+        "-anewer",
+        "-cnewer",
     }
 )
+_FIND_VALUELESS_TESTS = frozenset({"-empty", "-nouser", "-nogroup"})
+_FIND_LEADING_FLAGS_RE = re.compile(r"^(?:-[EHLPXdsx]+|-O.*|--)$")
 
 
 def _deletes_named_files(command: list[str]) -> bool:
@@ -2794,14 +2818,19 @@ def _deletes_named_files(command: list[str]) -> bool:
 def _find_root_or_home_start(tokens: list[str]) -> tuple[str | None, int]:
     """The first root/home start path of a ``find``, and where its expression begins."""
     i = 1
-    while i < len(tokens) and (tokens[i] in {"-H", "-L", "-P", "-D"} or tokens[i].startswith("-O")):
-        i += 2 if tokens[i] == "-D" else 1
-    start = None
+    starts: list[str] = []
+    while i < len(tokens):
+        if tokens[i] in {"-D", "-f"}:
+            starts.extend(tokens[i + 1 : i + 2] if tokens[i] == "-f" else [])
+            i += 2
+        elif _FIND_LEADING_FLAGS_RE.match(tokens[i]):
+            i += 1
+        else:
+            break
     while i < len(tokens) and not tokens[i].startswith("-") and tokens[i] not in {"(", "!", ","}:
-        if start is None and _is_root_or_home_target(tokens[i]):
-            start = tokens[i]
+        starts.append(tokens[i])
         i += 1
-    return start, i
+    return next((path for path in starts if _is_root_or_home_target(path)), None), i
 
 
 def _find_delete_verdict(tokens: list[str]) -> GuardrailResult | None:
@@ -2809,28 +2838,48 @@ def _find_delete_verdict(tokens: list[str]) -> GuardrailResult | None:
     start, i = _find_root_or_home_start(tokens)
     if start is None:
         return None
-    narrowed = False
+    # `narrowed` holds for the current -o branch. A group narrows only if every branch does.
+    narrowed = outer = every_branch = False
+    groups: list[tuple[bool, bool, bool]] = []
     deletes_some = False
     while i < len(tokens):
         token = tokens[i]
+        negated = tokens[i - 1] in {"!", "-not"}
         whole_tree = token == "-delete"  # noqa: S105 — a find action, not a secret
         deletes = whole_tree
-        if token in _FIND_EXEC_ACTIONS:
-            command = next(iter(_find_exec_commands(tokens[i:])), [])
+        if token == "(":  # noqa: S105 — a find operator, not a secret
+            groups.append((outer, every_branch, negated))
+            outer, every_branch = narrowed, True
+        elif token in {"-o", "-or", ","}:
+            every_branch = every_branch and narrowed
+            narrowed = outer
+        elif token == ")" and groups:  # noqa: S105 — a find operator, not a secret
+            group_narrows = every_branch and narrowed
+            narrowed = outer
+            outer, every_branch, group_negated = groups.pop()
+            narrowed = narrowed or (group_narrows and not group_negated)
+        elif token in _FIND_EXEC_ACTIONS:
+            command: list[str] = []
+            i += 1
+            while i < len(tokens) and not (
+                tokens[i] == ";" or (tokens[i] == "+" and command[-1:] == ["{}"])
+            ):
+                command.append(tokens[i])
+                i += 1
             targets = [arg.replace("{}", start) for arg in command if "{}" in arg]
             deletes = bool(targets) and _deletes_named_files(command)
             whole_tree = deletes and any(_is_root_or_home_target(t) for t in targets)
-            i += len(command) + 1
-        elif token in _FIND_NARROWING_TESTS:
-            negated = tokens[i - 1] in {"!", "-not"}
-            matches_all = not tokens[i + 1 : i + 2] or not tokens[i + 1].strip("*")
-            narrowed = narrowed or not (negated or matches_all)
+        elif token in _FIND_VALUELESS_TESTS:
+            narrowed = narrowed or not negated
+        elif token in _FIND_NARROWING_TESTS or token.startswith("-newer"):
             i += 1
+            matches_all = i >= len(tokens) or not tokens[i].strip("*")
+            narrowed = narrowed or not (negated or matches_all)
         if whole_tree and not narrowed:
             return _block("find deletes everything under a root/home target.")
         deletes_some = deletes_some or deletes
         i += 1
-    if deletes_some:
+    if deletes_some and start != "*":
         return _auth(
             ReasonCode.destructive_command,
             "find deletes files across a root/home target; authentication required.",
@@ -3765,7 +3814,7 @@ class DestructiveCommandRule:
         has_git_config_env = "GIT_CONFIG_" in command or any(
             "GIT_CONFIG_" in t for segment in pending for t in segment
         )
-        hidden = _segments_behind_redirections(command, pending)
+        hidden = _hidden_segments(command, pending)
         # Set when an interpreter payload spawns a subprocess whose command
         # line we walk (see the block below) — the generic opaque_command AUTH
         # floor for that shape is applied AFTER the loop, only if nothing more
@@ -3844,7 +3893,7 @@ class DestructiveCommandRule:
                         _normalize_windows_backslashes(payload)
                     )
                     pending.extend(payload_segments)
-                    hidden.extend(_segments_behind_redirections(payload, payload_segments))
+                    hidden.extend(_hidden_segments(payload, payload_segments))
                     saw_unparseable = saw_unparseable or payload_ambiguous
                 continue
 
@@ -3856,7 +3905,7 @@ class DestructiveCommandRule:
             elif _wrapper_name(tokens[0]) in _FIND_NAMES or tokens[0].startswith("-"):
                 if not tokens[0].startswith("-"):
                     start, _ = _find_root_or_home_start(tokens)
-                    lists_root_or_home = lists_root_or_home or start is not None
+                    lists_root_or_home = lists_root_or_home or start not in {None, "*"}
                 hidden.extend(_find_exec_commands(tokens))
 
             # T3 — an interpreter payload that hands a subprocess a command
@@ -3876,7 +3925,7 @@ class DestructiveCommandRule:
                         _normalize_windows_backslashes(literal)
                     )
                     pending.extend(literal_segments)
-                    hidden.extend(_segments_behind_redirections(literal, literal_segments))
+                    hidden.extend(_hidden_segments(literal, literal_segments))
                     saw_unparseable = saw_unparseable or literal_ambiguous
 
             # #762: GIT_CONFIG_PARAMETERS environment assignment can override git
@@ -3963,7 +4012,10 @@ def _payload_command(tokens: list[str]) -> str | None:
 def _line_fetches_and_pipes_to_shell(command: str) -> bool:
     has_fetch = re.search(r"\b(?:curl|wget)\b", command) is not None
     piped_shell = (
-        re.search(r"\|\s*(?:(?:sudo|busybox|toybox)\s+)*(?:bash|sh|zsh|dash|ksh)\b", command)
+        re.search(
+            r"\|\s*(?:(?:sudo|busybox(?:64|\.static)?|toybox)\s+)*(?:bash|sh|zsh|dash|ksh|ash|hush)\b",
+            command,
+        )
         is not None
     )
     return has_fetch and piped_shell
