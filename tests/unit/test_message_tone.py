@@ -203,3 +203,14 @@ def test_human_tone_never_repeats_raw_explanation_when_reason_codes_are_present(
     human = _challenge_message(decision, action, AuthTier.soft_confirm, "human")
     assert "leaked-internal-detail" in technical
     assert "leaked-internal-detail" not in human
+
+
+def test_message_tone_refuses_a_missing_path_and_creates_nothing(tmp_path):
+    """A mistyped --path used to be created and reported as success (#883)."""
+    missing = tmp_path / "typo"
+
+    result = runner.invoke(app, ["message-tone", "technical"] + ["--path", str(missing)])
+
+    assert result.exit_code == 2
+    assert f"error: --path {missing} does not exist" in result.output
+    assert not missing.exists()

@@ -208,13 +208,17 @@ Code `2` is reserved for input-validation failures that could be caught before a
 | `serve` | `2` | No downstream server command given after `--`. |
 | `serve` | `1` | MCP proxy runtime error. |
 | `mode` | `2` | Invalid mode name. |
+| `mode` | `2` | `--path` does not exist or is not a directory. Nothing is created. |
 | `mode` | `1` | A lowering was denied by the possession-factor gate. With nothing enrolled: `error: lowering needs a possession factor: run 'doberman password set', then 'doberman mode <name>'`. With a factor already enrolled (the prompt was declined or failed): `error: lowering needs a possession factor - run 'doberman password set' first, then retry`. |
 | `enforcement` | `2` | Unknown enforcement state (must be `enforce`, `monitor`, or `off`). |
 | `enforcement` | `1` | Enforcement change denied by the gate. |
 | `role disable-default` | `1` | Disable denied by the gate. |
 | `prefs` | `2` | No value given, or an invalid dimension/value. |
 | `prefs` | `1` | Preference change denied by the gate. |
+| `message-tone` | `2` | Unknown tone. |
+| `message-tone` | `2` | `--path` does not exist or is not a directory. Nothing is created. |
 | `egress-velocity` | `2` | Unknown knob, missing value, or a non-positive value. |
+| `egress-velocity` | `2` | `--path` does not exist or is not a directory. Nothing is created. |
 | `egress-velocity` | `1` | Threshold change denied by the gate. |
 | `doctor` | `2` | `--path` does not exist or is not a directory. Nothing is created. |
 | `doctor` | `1` | One or more critical checks failed. |
@@ -232,6 +236,7 @@ Code `2` is reserved for input-validation failures that could be caught before a
 | `approvals ttl` | `2` | TTL is outside `0..900`. |
 | `revoke` | `1` | Elevation id not found, or revoke failed. |
 | `policy-versions` | `2` | `--show` given something that is not a `pv1:` id or at least 8 hex characters. |
+| `policy-versions` | `2` | `--path` does not exist or is not a directory. Nothing is created. |
 | `policy-versions` | `1` | `--show` matched nothing or was ambiguous; `--verify` found `mismatch` or `drift`. |
 | `tui` | `2` | `--path` does not exist, exists but is not a directory, or `--last` is less than 1. |
 | `log`, `tune`, `policy-history` | `2` | `--last` is negative. `0` is allowed and means zero rows. |

@@ -304,3 +304,14 @@ def test_missing_value_exits_with_code_2(tmp_path):
 def test_non_positive_value_exits_with_code_2(tmp_path):
     result = runner.invoke(app, ["egress-velocity", "burst", "0", "--path", str(tmp_path)])
     assert result.exit_code == 2
+
+
+def test_egress_velocity_refuses_a_missing_path_and_creates_nothing(tmp_path):
+    """A mistyped --path used to be created and reported as success (#883)."""
+    missing = tmp_path / "typo"
+
+    result = runner.invoke(app, ["egress-velocity", "burst", "10"] + ["--path", str(missing)])
+
+    assert result.exit_code == 2
+    assert f"error: --path {missing} does not exist" in result.output
+    assert not missing.exists()

@@ -62,3 +62,14 @@ def test_raising_is_unaffected_and_never_mentions_a_possession_factor(tmp_path):
     assert result.exit_code == 0, result.output
     assert "possession factor" not in result.output
     assert load_mode(root) == "strict"
+
+
+def test_mode_refuses_a_missing_path_and_creates_nothing(tmp_path):
+    """A mistyped --path used to be created and reported as success (#883)."""
+    missing = tmp_path / "typo"
+
+    result = runner.invoke(app, ["mode", "strict"] + ["--path", str(missing)])
+
+    assert result.exit_code == 2
+    assert f"error: --path {missing} does not exist" in result.output
+    assert not missing.exists()
